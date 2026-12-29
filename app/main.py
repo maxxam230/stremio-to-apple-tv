@@ -20,7 +20,7 @@ from aiohttp import web
 import base
 import media
 import update
-from base import without_links
+from base import describe
 from dlna import start_ssdp, watch_stremio
 from keys import StremioKeys
 from manager import Manager, watch_for_vlc
@@ -184,7 +184,7 @@ def main():
     try:
         asyncio.run(serve(open_window))
     except Exception as e:
-        message(f"Stremio to Apple TV had to stop: {without_links(e) or type(e).__name__}")
+        message(f"Stremio to Apple TV had to stop: {describe(e)}")
     os._exit(0)  # don't wait for the keyboard thread
 
 

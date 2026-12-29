@@ -7,10 +7,23 @@ import asyncio
 import json
 import os
 import re
+from urllib.parse import urlsplit
 
 import aiohttp
 
 import base
+
+
+def is_stremio(url):
+    """Whether this is a page of Stremio itself."""
+    test = os.environ.get("STREMIO_PAGE")
+    if test:
+        return bool(re.match(test, url or ""))
+    try:
+        parts = urlsplit(url or "")
+        return parts.scheme == "https" and parts.port in (None, 443) and re.fullmatch(r"(?:[\w-]+\.)*(?:stremio\.com|strem\.io)", parts.hostname or "") is not None
+    except ValueError:
+        return False
 
 
 class Page:
@@ -30,8 +43,7 @@ class Page:
                 pages = await r.json(content_type=None)
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
             return None
-        pages = [p for p in pages if p.get("type") == "page" and p.get("webSocketDebuggerUrl") and re.match(os.environ.get("STREMIO_PAGE", r"https://[\w.]*(stremio\.com|strem\.io)/"), p.get("url", ""))]
-        return pages[0]["webSocketDebuggerUrl"] if pages else None
+        return next((p["webSocketDebuggerUrl"] for p in pages if p.get("type") == "page" and is_stremio(p.get("url")) and (p.get("webSocketDebuggerUrl") or "").startswith(f"ws://127.0.0.1:{port}/")), None)
 
     async def ask(self, method, timeout=10, **params):
         """Give the browser inside Stremio a command, and wait for its answer."""

@@ -5,8 +5,8 @@ import time
 
 from aiohttp import web
 
-from base import log, resource, without_links
-from controls import LaptopWins
+from base import describe, log, resource
+from controls import BadValue, LaptopWins
 
 HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
 
@@ -57,18 +57,35 @@ async def keep_telling(response, look, pause):
         return response
 
 
+async def asked(request):
+    """What a page sent. Anything else than a few named things is refused."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise web.HTTPBadRequest()
+    if not isinstance(body, dict) or not all(isinstance(body.get(k, ""), str) for k in ("do", "id")) or not isinstance(body.get("tv"), str | None):
+        raise web.HTTPBadRequest()
+    return body
+
+
+def value_of(body):
+    return next((body[k] for k in ("by", "to", "value") if k in body), None)
+
+
 async def command(manager, body, source):
     """Do what a button on the page asks for. The answer says where the video really is, so that the bar is right."""
     player = manager.player(body["tv"]) if body.get("tv") else manager.controls.player()
     if player is None:
         raise web.HTTPConflict()
     try:
-        await manager.controls.do(body.get("do"), next((body[k] for k in ("by", "to", "value") if k in body), None), player, source=source)
+        await manager.controls.do(body.get("do"), value_of(body), player, source=source)
     except LaptopWins as e:
         return web.json_response({"error": str(e), "time": int(player.place())}, status=409)
+    except BadValue:
+        raise web.HTTPBadRequest()
     except Exception as e:
-        log("Controls:", e or type(e).__name__)
-        return web.json_response({"error": without_links(e), "time": int(player.place())}, status=502)
+        log("Controls:", describe(e))
+        return web.json_response({"error": describe(e), "time": int(player.place())}, status=502)
     return web.json_response({"time": int(player.place())})
 
 
@@ -90,14 +107,14 @@ def routes(manager):
             manager.windows -= 1
 
     async def do(request):
-        return await command(manager, await request.json(), "laptop")
+        return await command(manager, await asked(request), "laptop")
 
     async def status(_request):
         return web.json_response(manager.status(), headers={"Cache-Control": "no-store"})
 
     async def manage(request):
         """Everything that isn't a command for the video: the Apple TVs, phones, updates and Stremio."""
-        body = await request.json()
+        body = await asked(request)
         do = {"scan": manager.scan, "pair": manager.pair, "code": manager.code, "cancel": manager.cancel, "remove": manager.remove,
               "stremio": manager.follower.launch, "retry": manager.retry, "close_other": manager.close_other, "target": manager.follower.choose,
               "update": manager.updates.install, "ignore_update": manager.updates.ignore, "look": manager.updates.look, "resize": manager.resize,
@@ -107,6 +124,6 @@ def routes(manager):
         try:
             return web.json_response(await do(**body) or {})
         except Exception as e:
-            return web.json_response({"error": without_links(e) or type(e).__name__}, status=502)
+            return web.json_response({"error": describe(e)}, status=502)
 
     return [*pages("/"), web.get("/window", tell), web.get("/status", status), web.post("/controls/do", do), web.post("/manage", manage)]

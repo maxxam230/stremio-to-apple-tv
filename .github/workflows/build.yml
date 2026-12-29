@@ -11,20 +11,22 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write # for the draft release
+  contents: read # only the job that makes the draft may write
 
 jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 20
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
-      - run: 'python -m pip install --no-deps --only-binary :all: -r requirements.txt'
+      - run: 'python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements.txt'
       - run: python tests/run.py
       - run: python build.py
       - name: Start the program and see if its window page answers
@@ -44,8 +46,47 @@ jobs:
           if ((Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing).Content -notmatch "Stremio to Apple TV") { throw "The window is missing" }
           taskkill /PID $app.Id /T /F
           exit 0 # every check above passed, and one of Edge's own processes may already be closing
-      - name: Make a draft release with the changes of this version
+      - name: Write down what was built
+        id: sums
         if: github.event_name == 'push'
+        shell: bash
+        run: |
+          cd dist
+          { echo "sums<<END"; sha256sum Stremio-to-Apple-TV*; echo "END"; } >> "$GITHUB_OUTPUT"
+      - name: Pass the files on
+        if: github.event_name == 'push'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: dist/Stremio-to-Apple-TV*
+          key: built-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # A job of its own, because only this one may write. It runs nothing that was downloaded.
+  draft:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: dist/Stremio-to-Apple-TV*
+          key: built-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - name: Check that these are the files that were built
+        shell: bash
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: |
+          test -n "$SUMS"
+          cd dist
+          echo "$SUMS" | sha256sum --check --strict
+          test "$(ls | wc -l)" = "$(echo "$SUMS" | wc -l)"
+      - name: Make a draft release with the changes of this version
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,4 +98,4 @@ jobs:
           tr -d '\r' < CHANGELOG.md | awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' > notes.md
           grep -q . notes.md || { echo "CHANGELOG.md says nothing about $version"; exit 1; }
           echo "$drafts" | while read -r _ id; do if [ -n "$id" ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; fi; done
-          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "$version" --notes-file notes.md dist/Stremio-to-Apple-TV.exe dist/Stremio-to-Apple-TV.zip
+          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "$version" --notes-file notes.md dist/*

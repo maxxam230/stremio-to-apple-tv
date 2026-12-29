@@ -302,7 +302,9 @@ class Media(unittest.IsolatedAsyncioTestCase):
         source.close()
 
 
-class Phone(unittest.IsolatedAsyncioTestCase):
+class AtHome(unittest.IsolatedAsyncioTestCase):
+    """The app's own pages, with an empty settings file."""
+
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -335,6 +337,8 @@ class Phone(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         return code, json.loads(text)["key"]
 
+
+class Phone(AtHome):
     async def test_pairing(self):
         code, key = await self.pair()
         self.assertEqual((await self.ask(f"/phone/{key}/"))[0], 200)

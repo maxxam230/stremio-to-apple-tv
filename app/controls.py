@@ -1,7 +1,7 @@
 """The one way to give a command: from the window, a phone, Stremio, the keyboard and Stremio's cast menu."""
 import time
 
-from base import log
+from base import is_number, log
 
 CLASHES = {"pause", "play", "toggle", "skip", "seek", "stop", "reload", "next"}
 IN_CONTROL = 3  # seconds after a command on the laptop
@@ -13,6 +13,17 @@ class LaptopWins(Exception):
 
     def __init__(self):
         super().__init__("The laptop is in control")
+
+
+class BadValue(ValueError):
+    """The value of a command can't be right."""
+
+
+def check(command, value):
+    """Every value comes from outside: a page, a phone or Stremio. A wrong one would stay in the state of the player."""
+    right = {"skip": is_number, "seek": is_number, "delay": is_number, "audio": is_number, "subs": lambda v: v is None or isinstance(v, str)}.get(command)
+    if right and not right(value):
+        raise BadValue(f"Not a value for {command}")
 
 
 class Controls:
@@ -36,6 +47,7 @@ class Controls:
     async def do(self, command, value=None, player=None, source="laptop", who=""):
         """Do this on the given Apple TV, or else on the one that plays. The source is laptop, phone or stremio (by itself).
         Who is only for the log."""
+        check(command, value)
         if command in CLASHES:
             if source == "laptop":
                 self.took_over()

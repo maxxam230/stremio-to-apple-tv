@@ -37,6 +37,16 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 11. **Never connect to or test on the owner's real Apple TV**, and don't ask the owner to test on it for you. Use the automatic tests and the stand-in for VLC. The owner's PC, Stremio and VLC for Windows may be used. But never start `app\main.py` or the .exe there without the lock of `tests/only_this_pc.py`: even with an empty settings file, the app searches the home network for VLC. What only a real Apple TV can show goes in the plan under "Not checked on a real Apple TV"; never call it confirmed.
 12. Keep replies to the owner short and in plain words: what works now, and what they should do.
 
+## Rules for safety
+
+- Every page checks who asks (address, Host, Origin), and only a paired phone comes in from the network. This is in `server.guard`.
+- Stremio's page may only ask for a fixed list of commands with checked values (`SAYS` in `follow.py`). It never gets keys, the log, a pairing code or the address of our window, and never talks to our http server.
+- Titles, names and everything from add-ons are text, never HTML or code: `textContent` in a page, `json.dumps` for what goes into one.
+- The debugging port is random, on this PC only, never switched on for good, and never opened to websites.
+- Installer and updates: only from our own GitHub release, checked, after a yes, without administrator rights. Shortcuts: only Stremio's own, for this user, and always put back.
+- Checks happen when linking, pairing and updating, not on each skip or piece of video.
+- Log errors with `base.describe`, not their whole text.
+
 ## This repository is public
 
 - **No personal information**, in code, docs, commits, issues or test data: no names, email addresses, names of TVs, rooms or networks, home addresses, video titles that someone watched, or links to private sessions. Only the GitHub name `maxxam230` may show.
@@ -52,7 +62,7 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 
 ```
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install --no-deps --only-binary :all: -r requirements.txt
+.venv\Scripts\python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements.txt
 .venv\Scripts\python tests\run.py
 .venv\Scripts\python tests\measure.py
 .venv\Scripts\python build.py
@@ -73,7 +83,8 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Change `VERSION` only when everything is finished, in the last commit.
 - A published version can't be changed any more (immutable releases). A fix needs a new number.
 - `.exe` name and zip name must stay `Stremio-to-Apple-TV.exe` and `Stremio-to-Apple-TV.zip`: installed versions look for them.
-- Don't upload builds as Actions artifacts, the storage quota is full.
+- Don't upload builds as Actions artifacts, the storage quota is full. The files go to the job that makes the draft through the cache, with their SHA-256.
+- A new version of a package needs its new checksum in `requirements.txt`. Build steps are fixed to a full commit.
 
 ## Style
 

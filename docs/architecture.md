@@ -85,6 +85,10 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 `Manager.message` collects the `Facts`, and `situation.message` picks the first situation that applies: a title, a line of text and at most one button. The window and the phones only show it. `Player.changing` says why a video opens again (audio or subtitles), `Player.trouble` says what is wrong with a TV, and `Follower.state` how it is going with Stremio. When the link to Stremio drops, `Follower.look` keeps the video for 10 seconds, and `Follower.linked` goes on with it if Stremio's page still has it.
 
+## What comes in
+
+`server.guard` looks at every request: the address it comes from, the Host and Origin it names, and whether a browser says that another website asks. `window.asked` reads what a page sent, `controls.check` the value of a command, and `follow.understood` what Stremio's page says. `page.is_stremio` decides which page is linked. An Apple TV that is found at another address keeps its old one until a connection with its stored keys worked there (`Remote.found_at`). `base.describe` puts an error into words without links, and `base.without_links` keeps links and keys out of the log. None of this happens for each piece of a video.
+
 ## Features, and where they are
 
 **Skipping.** `Player.skip` adds to the latest position. `Vlc.seek` sends the first press at once; `gather` turns quick presses after it into one jump. Until VLC knows the length, `wait_for_length` holds a skip back.
@@ -113,7 +117,7 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 ## The tests
 
-`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `test_checks.py` has what comes in: who asks, values and texts. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
 
 ## The settings file
 

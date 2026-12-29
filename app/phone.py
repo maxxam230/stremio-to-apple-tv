@@ -18,6 +18,7 @@ from aiohttp import web
 from zeroconf.asyncio import AsyncServiceInfo
 
 import base
+import controls
 import media
 import window
 from window import HEADERS
@@ -104,7 +105,7 @@ class Phones:
                                             addresses=[socket.inet_aton(a) for a in addresses], server=self.name + ".")
             await zc.async_register_service(self.service)
         except Exception as e:  # then phones use the address
-            base.log("Phones: could not announce this PC's name:", e or type(e).__name__)
+            base.log("Phones: could not announce this PC's name:", base.describe(e))
 
     # -- pairing -------------------------------------------------------------------
     async def invite(self):
@@ -188,11 +189,11 @@ class Phones:
         return await window.keep_telling(await window.begin(request), lambda: self.status(self.manager.status()) if self.phone_of(key) else None, 0.2)
 
     async def do(self, request):
-        return await window.command(self.manager, self.command(await request.json()), "phone")
+        return await window.command(self.manager, self.command(await window.asked(request)), "phone")
 
     async def target(self, request):
         """A phone picks another TV, or the PC."""
-        id = (await request.json()).get("id")
+        id = (await window.asked(request)).get("id")
         if id != "pc" and self.manager.player(id) is None:
             raise web.HTTPForbidden()
         await self.manager.follower.choose(id)
@@ -218,6 +219,10 @@ class Phones:
         """What the phone asks for, checked and in the app's own words."""
         if body.get("do") not in CONTROLS:
             raise web.HTTPForbidden()
+        try:
+            controls.check(body["do"], window.value_of(body))
+        except controls.BadValue:
+            raise web.HTTPBadRequest()
         if body["do"] == "subs" and body.get("value"):
             subs = self.manager.follower.choices()["subs"]
             body["value"] = next((t["id"] for t in subs if short(t["id"]) == body["value"]), None)

@@ -45,15 +45,29 @@ class Remote:
                 found = await pyatv.scan(loop, identifier=self.tv["identifier"], timeout=5)
             if not found:
                 raise Unreachable("Apple TV not found on this network")
-            device = found[0]
-            device.set_credentials(Protocol.Companion, self.tv["credentials"])
-            atv = await pyatv.connect(device, loop, protocol=Protocol.Companion)
-            atv.listener = self
-            self.atv = atv
-            if str(device.address) != self.host:
-                self.tv["address"] = str(device.address)
-                base.save_config()
-            return atv
+            for device in found[:-1]:
+                try:
+                    return await self.attach(device)
+                except Exception:
+                    pass  # perhaps the next one is it
+            return await self.attach(found[-1])
+
+    async def attach(self, device):
+        """Connect with the stored keys. That only works with the TV that was paired, so then its address is right."""
+        device.set_credentials(Protocol.Companion, self.tv["credentials"])
+        atv = await pyatv.connect(device, asyncio.get_running_loop(), protocol=Protocol.Companion)
+        atv.listener = self
+        self.atv = atv
+        if str(device.address) != self.host:
+            self.tv["address"] = str(device.address)
+            base.save_config()
+        return atv
+
+    async def found_at(self, device):
+        """A search found this TV. Its address only counts once a connection there worked."""
+        async with self.lock:
+            if not self.atv and str(device.address) != self.host:
+                await self.attach(device)
 
     def connection_lost(self, _exc):
         self.atv = None

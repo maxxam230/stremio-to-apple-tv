@@ -33,7 +33,7 @@ The repository opens as an IntelliJ IDEA project: see [docs/intellij.md](docs/in
 On Windows with Python 3.12:
 
 ```
-python -m pip install --no-deps --only-binary :all: -r requirements.txt
+python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements.txt
 python tests/run.py
 python build.py
 ```

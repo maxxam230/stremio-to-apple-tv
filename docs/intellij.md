@@ -11,7 +11,7 @@ The repository is an IntelliJ project: the folders, the Python version and three
 
    ```
    py -3.12 -m venv .venv
-   .venv\Scripts\python -m pip install --no-deps --only-binary :all: -r requirements.txt
+   .venv\Scripts\python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements.txt
    ```
 
 5. **File > Project Structure > Project > SDK > Add SDK > Python SDK**, choose the existing `.venv\Scripts\python.exe` in the project folder, and name it `Python 3.12 (stremio-to-apple-tv)`. The project looks for that name.

@@ -5,7 +5,7 @@ import time
 import base
 import media
 from appletv import Remote, Unreachable, VLC_APP
-from base import hms, log, without_links
+from base import describe, hms, log, without_links
 from links import Links, app_link, converted_link, from_cast
 from vlc import Vlc
 
@@ -126,9 +126,9 @@ class Player:
         except Exception as e:  # shown in the window
             if generation == self.generation:
                 self.preparing, self.shown = -1, None
-                self.log("could not play:", e or type(e).__name__)
+                self.log("could not play:", describe(e))
                 kind = {Unreachable: "unreachable", RemoteOff: "remote-off", KeepsClosing: "keeps-closing", media.Refused: "refused"}.get(type(e), "failed")
-                self.say(kind, e or type(e).__name__)
+                self.say(kind, describe(e))
                 self.links.forget()
 
     async def _show(self, generation, video, start):
@@ -298,7 +298,7 @@ class Player:
             self.log(f"opened VLC ({time.monotonic() - began:.1f}s)")
             return True
         except Exception as e:
-            self.log("could not open VLC automatically:", e or type(e).__name__)
+            self.log("could not open VLC automatically:", describe(e))
             return False
 
     async def prepare(self, again=False):
@@ -455,7 +455,7 @@ class Player:
                     await self.remote.press("select")
                     self.log("confirmed the question on the Apple TV")
                 except Exception as e:
-                    self.log("could not confirm the question on the Apple TV:", e or type(e).__name__)
+                    self.log("could not confirm the question on the Apple TV:", describe(e))
         return False
 
     async def order(self, command):
@@ -555,7 +555,7 @@ class Player:
         try:
             await self.close_video()
         except Exception as e:
-            self.log("could not stop VLC:", e or type(e).__name__)
+            self.log("could not stop VLC:", describe(e))
         if generation == self.generation:  # otherwise the next video is already loading
             self.links.forget()
 

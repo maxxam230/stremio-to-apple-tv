@@ -1,5 +1,9 @@
 # Changes
 
+## 2.0.0
+
+- Stricter checks.
+
 ## 1.2.2
 
 - You can drag the time bar, in the app's window and in Stremio. Before, the mouse didn't catch it, or Stremio switched its bar off.

@@ -6,7 +6,7 @@ import time
 import aiohttp
 
 import base
-from base import log
+from base import describe, is_number, log
 
 
 class Vlc:
@@ -202,13 +202,13 @@ class Vlc:
 
     def receive(self, m):
         self.heard = time.monotonic()
-        kind, media = m.get("type"), m.get("media") or {}
-        duration = media.get("duration") or 0
-        if duration > 0:
+        kind, media = m.get("type"), m["media"] if isinstance(m.get("media"), dict) else {}
+        duration = media.get("duration")
+        if is_number(duration) and duration > 0:
             self.duration = duration
         if media.get("title"):
             self.title = str(media["title"])
-        at, before = m.get("currentTime"), self.phase
+        at, before = m["currentTime"] if is_number(m.get("currentTime")) else None, self.phase
         if kind == "ended":
             if before == "opening":
                 return  # that was the last video
@@ -220,7 +220,7 @@ class Vlc:
             return
         if before == "idle" and kind not in ("play", "playing"):
             return
-        if kind in ("play", "playing", "pause", "seekTo") and isinstance(at, (int, float)):
+        if kind in ("play", "playing", "pause", "seekTo") and at is not None:
             jump = at - self.position()
             if time.monotonic() > self.settled:
                 since = time.monotonic() - self.sent.get("seekTo", -99)
@@ -236,7 +236,7 @@ class Vlc:
             if late and ordered == "pause" and before == "paused":
                 return
             self.ignored = False
-            moves = kind == "playing" and self.before is not None and isinstance(at, (int, float)) and at > self.before
+            moves = kind == "playing" and self.before is not None and at is not None and at > self.before
             if before == "paused" and self.started.is_set() or moves:
                 self.turn("playing")
             elif before != "playing":
@@ -284,7 +284,7 @@ class Vlc:
                     if not await self.answers(host, self.port) and not await self.answers(host, self.port) and self.connected:
                         self.drop()
             except Exception as e:
-                log(f"{self.tv['name']}: lost VLC:", e or type(e).__name__)
+                log(f"{self.tv['name']}: lost VLC:", describe(e))
                 self.ws = None
                 self.gone("quit")
 
@@ -335,7 +335,7 @@ class Vlc:
                 try:
                     await asyncio.wait_for(self.remote.press("menu"), self.remote.PATIENCE)
                 except Exception as e:
-                    log(f"{self.tv['name']}: could not press back:", e or type(e).__name__)
+                    log(f"{self.tv['name']}: could not press back:", describe(e))
                 closed = await self.until_closed(4)
             if not closed:
                 if not menu or time.monotonic() - self.still < 1:  # it certainly still plays

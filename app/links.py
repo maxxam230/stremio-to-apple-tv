@@ -10,7 +10,7 @@ import aiohttp
 import base
 import media
 import stremio
-from base import address_for, without_links
+from base import address_for, describe
 
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|avi|webm|mov|ts|m4v)$", re.I)
 
@@ -51,7 +51,7 @@ class Links:
             if number in self.tracks.get(video, []):
                 return await asyncio.wait_for(source.only_audio(self.tracks[video].index(number) + 1), 12)
         except Exception as e:
-            self.log("could not pick the audio track in the file:", e or type(e).__name__)
+            self.log("could not pick the audio track in the file:", describe(e))
         return False
 
     async def usual_track(self, video):
@@ -71,7 +71,7 @@ class Links:
         except media.Refused:
             raise
         except Exception as e:  # a slow server may still answer when VLC asks
-            self.log("the video can't be loaded yet:", without_links(e) or type(e).__name__)
+            self.log("the video can't be loaded yet:", describe(e))
 
     def forget(self):
         """Give the memory with the loaded part back."""
@@ -98,7 +98,7 @@ class Links:
         try:
             return await self.subtitles(video.subs, video.delay)
         except Exception as e:
-            self.log("could not load the subtitles:", e or type(e).__name__)
+            self.log("could not load the subtitles:", describe(e))
             return ""
 
     async def subtitles(self, url, delay_ms):

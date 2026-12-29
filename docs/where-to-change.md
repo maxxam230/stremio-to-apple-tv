@@ -21,7 +21,9 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | How Stremio is found and opened | `stremio.py` | `real_stremio.py`, by hand | |
 | The connection with Stremio's page | `page.py` | `real_stremio.py`, by hand | The automatic tests don't cover it. |
 | The phone: pairing, and what it may see | `phone.py`: `Phones` | `test_app.py`: `Phone` | A phone never gets a link or the log. |
-| Who may open which address | `server.py`: `guard` | `test_app.py` | |
+| Who may open which address | `server.py`: `guard` | `test_checks.py`: `WhoAsks` | |
+| Which values a command may have | `controls.py`: `check`. From Stremio's page: `SAYS` in `follow.py`. | `test_checks.py` | |
+| What the log leaves out | `base.py`: `without_links`, `describe` | `test_checks.py`: `Texts` | Normal lines have to stay readable. |
 | Updates | `update.py` | `test_app.py` | The name of the .exe in a release can't change. |
 | A setting | `base.CONFIG["name"]`, and then `base.save_config()` | `test_app.py`: `Config` | Give it a value for people who don't have it yet. Describe it in `architecture.md`. |
 | A new file next to the program | `build.py`: `DATA`, and read it with `base.resource` | the build | |

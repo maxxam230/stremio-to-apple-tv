@@ -14,7 +14,7 @@ from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZerocon
 import base
 import phone
 import update
-from base import RECENT, log
+from base import RECENT, describe, log
 from controls import Controls
 from follow import Follower
 from player import Player
@@ -157,10 +157,12 @@ class Manager:
         self.found = {d.identifier: d for d in devices if d.identifier and "TV" in str(d.device_info.model_str)}
         return {"count": len(self.found)}
 
-    def add(self, device):
-        """Add an Apple TV right away, so casting works even if pairing fails."""
+    def add(self, device, proven=False):
+        """Add an Apple TV right away, so casting works even if pairing fails. Proven means that it was just paired."""
         for p in self.players:
             if p.tv["identifier"] in device.all_identifiers:
+                if p.remote.paired and not proven:
+                    return p
                 p.tv["address"] = str(device.address)
                 base.save_config()
                 return p
@@ -196,7 +198,7 @@ class Manager:
             await asyncio.wait_for(handler.begin(), 15)
         except Exception as e:
             await self.cancel()
-            log(f"{device.name}: pairing did not start:", e or type(e).__name__)
+            log(f"{device.name}: pairing did not start:", describe(e))
             raise
 
     async def code(self, code):
@@ -209,12 +211,12 @@ class Manager:
             await asyncio.wait_for(handler.finish(), 15)
             if not handler.has_paired:
                 raise RuntimeError("the Apple TV did not accept the code")
-            player = self.add(device)
+            player = self.add(device, proven=True)
             player.tv["credentials"] = handler.service.credentials
             base.save_config()
             log(f"{player.name}: paired (tvOS {device.device_info.version})")
         except Exception as e:
-            log(f"{device.name}: pairing failed:", e or type(e).__name__)
+            log(f"{device.name}: pairing failed:", describe(e))
             raise
         finally:
             await self.cancel()
@@ -260,7 +262,7 @@ class Manager:
             try:
                 await asyncio.wait_for(player.leave(home), 6)
             except Exception as e:
-                player.log("could not close VLC:", e or type(e).__name__)
+                player.log("could not close VLC:", describe(e))
         await self.follower.release()
         await asyncio.gather(*(leave(p) for p in self.players))
 
@@ -268,7 +270,14 @@ class Manager:
         """Routers sometimes give an Apple TV a new address."""
         if base.CONFIG["tvs"]:
             for device in await pyatv.scan(asyncio.get_running_loop(), identifier={t["identifier"] for t in base.CONFIG["tvs"]}, timeout=4):
-                for tv in base.CONFIG["tvs"]:
-                    if tv["identifier"] in device.all_identifiers:
-                        tv["address"] = str(device.address)
-            base.save_config()
+                for p in self.players:
+                    if p.tv["identifier"] not in device.all_identifiers or p.tv["address"] == str(device.address):
+                        continue
+                    if not p.remote.paired:
+                        p.tv["address"] = str(device.address)
+                        base.save_config()
+                        continue
+                    try:
+                        await p.remote.found_at(device)
+                    except Exception as e:
+                        p.log("found at another address, but it can't be reached there:", describe(e))

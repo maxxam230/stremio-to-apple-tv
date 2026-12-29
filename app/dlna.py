@@ -13,7 +13,7 @@ from aiohttp import web
 
 import base
 import stremio
-from base import address_for, hms, log, own_addresses
+from base import address_for, describe, hms, log, own_addresses
 from follow import Follower
 
 SERVICE = "urn:schemas-upnp-org:service:"
@@ -151,7 +151,7 @@ def routes(manager):
         try:
             values = await act(manager.controls, player, action[1], args)
         except Exception as e:
-            log(f"{action[1]}:", e or type(e).__name__)
+            log(f"{action[1]}:", describe(e))
             return fault(501, str(e))
         out = "".join(f"<{n}>{escape(str(v))}</{n}>" for n, v in zip(spec[1].split(), values))
         return xml(envelope(f'<u:{action[1]}Response xmlns:u="{SERVICE}{service}:1">{out}</u:{action[1]}Response>'))

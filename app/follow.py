@@ -30,6 +30,25 @@ class Session:
     why: str = ""  # why it is over: ended, tv (someone stopped it there) or app
 
 
+def is_text(value):
+    return isinstance(value, str)
+
+
+def is_yes_or_no(value):
+    return isinstance(value, bool)
+
+
+# Everything that Stremio's page may say, and what has to be in it
+SAYS = {"load": {"id": base.is_number, "url": is_text, "start": base.is_number}, "stop": {"id": base.is_number}, "pause": {"value": is_yes_or_no}, "seek": {"to": base.is_number},
+        "skip": {"by": base.is_number}, "volume": {"up": is_yes_or_no}, "audio": {"track": base.is_number}}
+
+
+def understood(m):
+    """Whether this is something that the page may say, with values that can be right."""
+    parts = SAYS.get(m.get("type")) if isinstance(m, dict) and is_text(m.get("type")) else None
+    return parts is not None and all(right(m.get(name)) for name, right in parts.items())
+
+
 class Follower:
     """Follows what Stremio plays, gives it to the chosen Apple TV, and tells Stremio what the TV does."""
 
@@ -119,7 +138,7 @@ class Follower:
                     await self.page.follow(page, self.set_up, self.hear)
                     tries = 0
             except Exception as e:
-                log("lost the connection:", e or type(e).__name__)
+                log("lost the connection:", base.describe(e))
             if self.on:
                 self.on, self.dropped = False, time.monotonic()
                 log("the link is gone")
@@ -127,7 +146,7 @@ class Follower:
                 try:
                     await self.look()
                 except Exception as e:  # this has to go on, or Stremio is never linked again
-                    log("could not see what it does:", e or type(e).__name__)
+                    log("could not see what it does:", base.describe(e))
             tries += 1
             await asyncio.sleep(1)
 
@@ -175,7 +194,7 @@ class Follower:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log("could not follow it:", e or type(e).__name__)
+            log("could not follow it:", base.describe(e))
             await self.page.close()
 
     # -- telling Stremio what the TV does --------------------------------------
@@ -234,7 +253,7 @@ class Follower:
             if not info.get("chosen"):
                 continue
             subs = info.get("subs") or {}
-            now = (subs.get("url") or "", subs.get("delay") or 0) if subs else ("", 0)
+            now = (str(subs.get("url") or ""), subs["delay"] if base.is_number(subs.get("delay")) else 0) if subs else ("", 0)
             # Wait until it is the same twice, because the delay buttons go in small steps.
             if now == last and now != self.subs:
                 self.subs = now
@@ -252,6 +271,8 @@ class Follower:
 
     async def hear(self, m):
         """Something happened in Stremio's page."""
+        if not understood(m):
+            return log("its page said something that this app doesn't know")
         kind, s, p = m["type"], self.session, self.player
         # While Stremio still chooses, it also pauses and plays by itself.
         source = "stremio" if not s or s.stage == "choosing" else "laptop"
@@ -281,7 +302,7 @@ class Follower:
                         self.show(p.place())
             await self.tell()
         except Exception as e:
-            log(f"{kind}:", e or type(e).__name__)
+            log(f"{kind}:", base.describe(e))
 
     async def load(self, m):
         """Stremio starts a video. While it chooses subtitles and audio, VLC opens and the link is looked up."""
@@ -327,9 +348,10 @@ class Follower:
     def choices(self):
         """The subtitles and audio tracks that can be picked in the window."""
         s = self.session
+        tracks = s.tracks or [] if s else []
         return {"subs": self.latest.get("tracks") or [], "sub": (self.latest.get("subs") or {}).get("id"), "delay": self.subs[1] if self.subs[0] else 0,
-                "audio": [{"id": t["id"], "lang": t["lang"], "title": t["title"]} for t in s.tracks or []],
-                "track": next((t["id"] for t in s.tracks or [] if s.audio == f"0:{t['index']}"), 1)}
+                "audio": [{"id": t["id"], "lang": t["lang"], "title": t["title"]} for t in tracks],
+                "track": next((t["id"] for t in tracks if s.audio == f"0:{t['index']}"), 1)}
 
     async def pick(self, what, value):
         """Choose subtitles or audio in Stremio itself, so that Stremio and the window show the same."""
@@ -352,7 +374,7 @@ class Follower:
                 self.player.links.tracks[s.video] = [t["index"] for t in audio]
             s.tracks = [{"id": n + 1, "type": "audio", "lang": t.get("language") or f"Track {n + 1}", "title": t.get("title") or t.get("language") or "", "codec": t.get("codec"),
                             "demux-channel-count": t.get("channels"), "index": t["index"], "first": n == 0} for n, t in enumerate(audio)]
-        except (KeyError, TypeError, AttributeError):
+        except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
             return
 
     async def pause(self):

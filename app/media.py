@@ -14,6 +14,8 @@ import aiohttp
 from aiohttp import web
 from yarl import URL
 
+import base
+
 BLOCK = 256 * 1024
 AHEAD = 256  # blocks to load in advance: 64 MB
 KEEP = 768  # blocks to remember: 192 MB
@@ -158,7 +160,7 @@ class Source:
             except (aiohttp.ClientError, asyncio.TimeoutError, asyncio.IncompleteReadError, OSError, RuntimeError) as e:
                 failed += 1
                 if failed >= 5:
-                    self.log("the video's server stopped answering:", e or type(e).__name__)
+                    self.log("the video's server stopped answering:", base.describe(e))
                     raise
                 await asyncio.sleep(0.4 * failed)
 

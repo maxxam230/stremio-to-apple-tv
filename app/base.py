@@ -8,18 +8,45 @@ import time
 from collections import deque
 from pathlib import Path
 
+import aiohttp
 import ifaddr
 
 # Others use base.PORT and base.CONFIG, because these can change after they are imported.
 PORT = int(os.environ.get("PORT", "8787"))
 CONFIG_FILE = Path(os.environ.get("CONFIG") or Path(os.environ.get("APPDATA") or Path.home()) / "stremio-appletv.json")
 RECENT = deque(maxlen=200)  # shown in the window
-LINK = re.compile(r"""(?:[a-z][a-z0-9+.-]*://|magnet:|www\.)[^\s'"<>]+|[^\s'"<>/]*(?:/|%2F)[^\s'"<>]{16,}""", re.I)
+# Where a link ends can't be seen, because a broken one may have a space or a quote in it. So the rest of the line goes too.
+LINK = re.compile(r"""
+    (?:[a-z][a-z0-9+.-]*(?:://|%3A%2F%2F)|magnet:|www\.)[^\n]*
+    | (?<![\w.-])(?:(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?[/?]|\d+(?:\.\d+){3}(?::\d+)?/)[^\n]*   # without https://
+""", re.I | re.X)
+PART = re.compile(r"""[^\s'"<>/]*(?:/|%2F)[^\s'"<>]{16,}""", re.I)  # a piece of one
+SECRET = re.compile(r"""
+    ((?:[\w-]*(?:token|api[_-]?key|secret|password|signature)|(?<![a-z])(?:key|auth|pass|pwd|sig))["']?\s*(?:=|%3D)\s*
+    |(?:[\w-]*(?:token|key|secret|password|signature|auth))["']\s*:\s*)
+    (?:"[^"\n]*"?|'[^'\n]*'?|[^\s&]+)
+    |((?:authorization["']?\s*:|bearer\s)\s*)[^\n]*
+""", re.I | re.X)
 
 
 def without_links(text):
     """A link can hold a private key, for example of Real-Debrid. The log gets copied and shared, so keep them out."""
-    return LINK.sub("(link)", str(text))
+    return SECRET.sub(lambda m: f"{m[1] or m[2]}(hidden)", PART.sub("(link)", LINK.sub("(link)", str(text))))
+
+
+def describe(e):
+    """What went wrong, for the log and the window. Of a request, only its kind, its number and the server."""
+    if isinstance(e, aiohttp.ClientError):
+        asked = getattr(e, "request_info", None)
+        host = asked.real_url.host if asked else getattr(e, "host", "")
+        return " ".join(str(p) for p in (type(e).__name__, getattr(e, "status", ""), host and f"from {host}") if p)
+    text = e.strerror if isinstance(e, OSError) and e.strerror else e  # without the name of the file
+    return without_links(text) or type(e).__name__
+
+
+def is_number(value):
+    """Whether this can be a time or an amount. What comes from outside can also be a word, true, endless or not a number."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1e12
 
 
 def log(*parts):
