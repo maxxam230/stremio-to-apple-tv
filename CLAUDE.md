@@ -2,7 +2,7 @@
 
 A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is the plan for the next version. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) says what went wrong on a real Apple TV, and why the tests didn't see it.
+**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. **[docs/plan-1.2.2.md](docs/plan-1.2.2.md) is the plan for the next version, and the owner has agreed to it.** [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is for the version after that. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) says what went wrong on a real Apple TV, and why the tests didn't see it.
 
 ## Rules from the owner
 

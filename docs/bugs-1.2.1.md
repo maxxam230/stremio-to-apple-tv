@@ -1,6 +1,6 @@
 # What went wrong in version 1.2.1, and what to change
 
-> **For the agent that makes the next version.** The owner tried 1.2.1 on the real Apple TV on 29 December 2026. Read `CLAUDE.md` first. Write a failing test before each fix. Never use the real Apple TV (rule 11), and never publish (rule 10). Bugs 1 to 4 and the volume are wanted. The sound on the PC is only a trial at first.
+> **For the agent that makes the next version.** The owner tried 1.2.1 on the real Apple TV on 29 December 2026. The tasks are in [plan-1.2.2.md](plan-1.2.2.md). Read `CLAUDE.md` first. Write a failing test before each fix. Never use the real Apple TV (rule 11), and never publish (rule 10). Bugs 1 to 4 and the volume are wanted. The sound on the PC is only a trial at first.
 
 What worked: updating from 1.2.0, starting, pausing from Stremio, the next episode, This PC and back, and VLC staying open after another language.
 
@@ -88,7 +88,7 @@ After "Start again" the picture did come back.
 
 ## Not to fix here: the sound comes back a little later after play
 
-The owner sees this sometimes after a pause. The sound is in step once it is there. It also happens when pausing and playing with the TV's own remote, so this app's `play` command isn't the cause. VLC, or the way the TV or a soundbar wakes up its sound, is more likely (a guess). Don't change code for it.
+The owner sees this sometimes after a pause. The sound is in step once it is there. It also happens when pausing and playing with the TV's own remote, so this app's `play` command isn't the cause. VLC, or the way the speakers wake up, is more likely (a guess). Don't change code for it.
 
 ## Volume out of the window
 
