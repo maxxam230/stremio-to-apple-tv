@@ -1,0 +1,81 @@
+# How the app works
+
+This describes the code as it is on `main`: version 1.1.1, split into parts. Update it in the same commit as the code.
+
+## In one picture
+
+```
+Stremio (WebView2 page)                         this app                               Apple TV
+  bridge.js  <-- debugging port, 127.0.0.1 -->  follow.py
+                                                   |  Follower: what Stremio wants
+  window.html (Edge) <-- http, 127.0.0.1 -->    server.py -- manager.py
+  phone browser <-- http, home network -->      phone.py  |
+                                                   v
+                                                player.py  Player: one Apple TV
+                                                   |-- appletv.py -- Companion --->  wakes it, opens VLC, buttons
+                                                   |-- vlc.py ------ websocket --->  VLC "Remote Playback"
+                                                   |-- media.py ---- http <--------  VLC fetches the video from this PC
+```
+
+Everything runs in one asyncio loop, started by `main.serve`. The only other thread is `keys.py`.
+
+## What happens when something is played
+
+1. `Follower.launch` starts Stremio with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<random>`. The port is saved, so a Stremio that is still open can be found again.
+2. `Follower.run` finds the page through `/json/list`, connects to it, and injects `bridge.js`. The bridge takes the place of `chrome.webview`.
+3. Stremio's web page sends `loadfile` for its PC player (mpv). The bridge keeps it from the PC and sends `{type: "load", url, start}` to the app. It answers Stremio with fake mpv events, so Stremio believes that its own player is running.
+4. `Follower.load` lets the TV get ready (`Player.make_ready`), asks Stremio's server for the audio tracks (`probe`), resolves the link (`warm`), and waits up to 3.2 s for Stremio to choose subtitles and audio.
+5. `Follower.show` calls `Player.open`, which runs `Player._show`: subtitles, VLC, close the old video, pick the audio track, send the link, wait until it plays, move to the start position.
+6. VLC loads `http://<this PC>:<port>/share/<token>/video.mkv`. `server.share` finds the token and `media.Source.send` streams it.
+7. `Vlc.receive` follows what VLC says. `Follower.tell` passes it on to Stremio every half second, or at once when `poke` is set.
+
+## The files in `app/`
+
+| File | What it is for | Main parts |
+| --- | --- | --- |
+| `main.py` | Starts and stops everything | `main`, `serve`, `open_window`, `choose_port`, `is_this_app` |
+| `base.py` | Settings, log, addresses | `CONFIG`, `save_config`, `log`, `without_links`, `networks`, `address_for` |
+| `manager.py` | Owns the Apple TVs, the follower, phones and updates; builds the status that the window draws | `Manager.status`, `scan`, `pair`, `code`, `update` |
+| `server.py` | All HTTP routes and who may use them | `make_app`, `guard`, `controls_do`, `manage`, `window_open`, `share` |
+| `follow.py` | Follows Stremio | `Follower`: `launch`, `run`, `set_up`, `tell`, `hear`, `load`, `show` |
+| `bridge.js` | Runs inside Stremio's page | `begin`, `take`, `tv.state`, `tv.info`, `tv.pick`, `tv.next` |
+| `player.py` | One Apple TV as a player | `Player`: `open`, `_show`, `prepare`, `close_video`, `go`, `halt`, `reload` |
+| `vlc.py` | VLC's websocket | `Vlc`: `connect`, `receive`, `watch`, `clear`, `seek`, `gather` |
+| `appletv.py` | Apple's Companion protocol through pyatv | `Remote`: `connect`, `open`, `press` |
+| `media.py` | Sends the video, loads ahead, hides audio tracks | `Source`, `mkv_audio`, `mp4_audio`, `relay` |
+| `dlna.py` | Backup: shows up in Stremio's own cast menu | `Ssdp`, `act`, `watch_stremio` |
+| `keys.py` | Windows hotkeys while Stremio is in front during a cast (backup route only) | `StremioKeys` |
+| `phone.py` | Phone remote: pairing, checks, a status without links | `Phones` |
+| `update.py` | Looks for, checks and installs a new version | `check`, `read_release`, `download`, `swap`, `restart` |
+| `window.html` | The window and the phone page: one file, plain JavaScript | `draw`, `settings`, `update`, `open`, `control` |
+| `version.py` | `VERSION` and `REPO` | |
+
+`base.PORT` and `base.CONFIG` change after import, so always write `base.PORT`, never `from base import PORT`.
+
+## Features, and where they are
+
+**Skipping.** `Player.skip` adds to the latest position. `Vlc.seek` sends the first press at once; `gather` turns quick presses after it into one jump. Until VLC knows the length, `wait_for_length` holds a skip back.
+
+**Loading ahead.** `Source` reads blocks of 256 KB, 64 MB ahead, remembers 192 MB, and always keeps the first 1 MB. It remembers where the link leads, so a skip doesn't ask the add-on again.
+
+**Audio tracks.** VLC can't be told which track to play. So `Source.only_audio` changes a few bytes in the header while sending: other tracks in an .mkv get another track type, and in an .mp4 `trak` becomes `free`. Nothing moves, so skipping keeps working. Other files go through Stremio's own converter (`converted_link`), where each skip opens the video again (`burned`).
+
+**Subtitles from add-ons.** Only a `vlc-x-callback://` link can carry them. The Apple TV may ask "Open in VLC?", which `Player.confirm` answers with one press of select. If a TV keeps refusing (`link_failures`), Stremio's converter draws them into the picture. `Player.subtitles` makes them UTF-8 and applies the delay. Subtitles inside the file are for the TV remote.
+
+**Several Apple TVs.** `config["target"]` is the chosen one, or `"pc"`. `Follower.choose` moves a playing video, at the same spot.
+
+**Phone remote.** `Phones.invite` makes a QR code with a code that works once, for 10 minutes. The phone trades it for its own key; the PC only stores a fingerprint. Only the PC's own subnets get in, and the Host header is checked. `Phones.status` leaves out links and the log, and `Phones.command` only lets `CONTROLS` through.
+
+**Updates.** `update.check` reads the latest published GitHub release. The download has to match the size and SHA-256 that GitHub lists, and may only come from GitHub. `swap` renames the running .exe to "(previous)".
+
+**The window.** Edge in app mode. It keeps `/window` open (server-sent events). When that has been closed for 4 seconds, the app stops, through `Follower.release`.
+
+**The cast menu.** When Stremio can't be followed, the app still poses as a DLNA TV that only this PC sees. `Player.casting` takes the original link out of the converted one.
+
+## The settings file
+
+`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures), `target`, `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window` and `ignored_update`. The pairing keys in it are secret.
+
+## Environment variables for testing
+
+`CONFIG` (settings file), `PORT` (first port, 8787), `STREMIO_EXE` (another program instead of Stremio), `STREMIO_PAGE` (pattern of the page to follow).

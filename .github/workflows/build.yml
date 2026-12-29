@@ -43,6 +43,7 @@ jobs:
           if ($s.version -ne $version) { throw "Wrong version: $($s.version)" }
           if ((Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing).Content -notmatch "Stremio to Apple TV") { throw "The window is missing" }
           taskkill /PID $app.Id /T /F
+          exit 0 # every check above passed, and one of Edge's own processes may already be closing
       - name: Make a draft release with the changes of this version
         if: github.event_name == 'push'
         shell: bash

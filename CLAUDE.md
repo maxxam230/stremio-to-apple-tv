@@ -1,0 +1,71 @@
+# Stremio to Apple TV
+
+A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
+
+**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is the agreed plan for the next version: what is done, what is left, and in which order. Tick its boxes as you go.
+
+## Rules from the owner
+
+1. **Plan first** before a big change. When something is unclear, ask. 1.2.0 is already agreed, so don't ask for that again.
+2. **No duplicate methods.** Before writing one, search for one that does it. Shared behaviour lives in one place: one way to pause, one to skip, one to close a video, one place that decides which message is shown. If two methods look alike, merge them in the same change.
+3. **VLC opens only when the app opens, and closes only when the app closes.** Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot.
+4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
+5. The app never starts by itself and never runs in the background. Closing its window stops it.
+6. Safe, and only on the home network. Never make anything reachable from outside, and never open the controls to a device that isn't paired.
+7. Speed matters: starting, switching and 30-second skips.
+8. Audio and subtitles from add-ons must keep working. No "skip intro" button.
+9. The window looks modern and calm. Every message is short and plain, with at most one main button.
+10. **A release goes out only after the owner's yes.** Also when you could press Publish yourself.
+11. Keep replies to the owner short and in plain words: what works now, and what they should do.
+
+## This repository is public
+
+- **No personal information**, in code, docs, commits, issues or test data: no names, email addresses, names of TVs, rooms or networks, home addresses, video titles that someone watched, or links to private sessions. Only the GitHub name `maxxam230` may show.
+- Commit with the no-reply address. Check before the first commit:
+  ```
+  git config user.name maxxam230
+  git config user.email 26502843+maxxam230@users.noreply.github.com
+  ```
+- Links to videos and add-ons can hold a private key. Log only through `base.log`, which leaves links out, and send errors to the window through `without_links`.
+- Never commit `stremio-appletv.json`: it holds the pairing keys.
+
+## Commands (Windows)
+
+```
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install --no-deps --only-binary :all: -r requirements.txt
+.venv\Scripts\python -m unittest discover -s tests
+.venv\Scripts\python app\main.py
+.venv\Scripts\python build.py
+```
+
+Close the .exe before running from the code, or its window comes up instead. To test without touching the paired Apple TVs, set `CONFIG` to another file. `python tests/fake_vlc.py 8099` is a stand-in for VLC.
+
+## Releases
+
+`app/version.py` holds the version. A push to `main` runs the tests, builds the .exe and starts it. If that version has no release yet, it makes a **draft** with the text from `CHANGELOG.md`. The owner publishes it on the Releases page.
+
+- Change `VERSION` only when everything is finished, in the last commit.
+- A published version can't be changed any more (immutable releases). A fix needs a new number.
+- `.exe` name and zip name must stay `Stremio-to-Apple-TV.exe` and `Stremio-to-Apple-TV.zip`: installed versions look for them.
+- Don't upload builds as Actions artifacts, the storage quota is full.
+
+## Style
+
+- Plain Python, asyncio, no new packages without a good reason: each one ends up in the .exe. `window.html` is one file without a framework.
+- Short methods, plain English names, comments that say why. Times are in milliseconds unless the name says otherwise.
+- Write `base.PORT` and `base.CONFIG`, never import those two by name: they change while running.
+- New behaviour comes with a test in `tests/`. Tests must not need a network, an Apple TV or Stremio.
+- Change the docs, `README.txt` and `CHANGELOG.md` together with the behaviour. The changelog is for users: what they notice, no code words.
+
+## Traps that cost time before
+
+- VLC 3.7.4 **crashes** when its websocket gets `ended` during a video. Close a video with the remote's `menu` button and use `ended` only as a last resort.
+- Sending `seekTo` before VLC knows the length ends the video or crashes VLC.
+- Sending `openURL` while VLC is still closing its player gives sound without a picture.
+- VLC answers `playing` with nothing at all when it has no video, and with `{}` when it is paused or loading.
+- Pressing `menu` once too often leaves VLC. Only press it while VLC is known to have a video.
+- Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. Test every change there in the real Stremio.
+- PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.
+
+More of these, with what was tried and rejected, are at the end of the plan.
