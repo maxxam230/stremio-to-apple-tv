@@ -1,0 +1,241 @@
+// Runs inside Stremio's own page. Stremio plays video by sending commands to the PC player (mpv).
+// While the app is open and a TV is chosen, those commands go to the app instead, and Stremio is told
+// what the TV is doing in the same way that it would hear from the PC player.
+(() => {
+  if (window !== window.top || window.__tv) return;
+  const shell = window.chrome && window.chrome.webview;
+  if (!shell) return;
+  const rawPost = shell.postMessage.bind(shell), rawAdd = shell.addEventListener.bind(shell), rawRemove = shell.removeEventListener.bind(shell);
+  const listeners = new Map();
+  const tv = window.__tv = { on: false, beat: 0, load: null, count: 1e6, volume: null, last: {}, pc: null, pcTime: 0 };
+  const live = () => tv.on && Date.now() - tv.beat < 8000;
+  const tell = message => { try { window.tvSend(JSON.stringify(message)); } catch { /* the app is closed */ } };
+  const hear = text => { for (const cb of [...listeners.keys()]) try { cb({ data: text }); } catch { /* its own problem */ } };
+  const emit = (name, data) => hear(JSON.stringify({ id: 1, object: 'transport', type: 1, args: [name, data] }));
+  const prop = (name, data) => { tv.last[name] = data; emit('mpv-prop-change', { name, data }); };
+  const audio = () => tv.last['track-list'] || [];
+  const HIDDEN = new Set(['time-pos', 'pause', 'seeking', 'eof-reached', 'duration', 'video-params', 'track-list', 'chapter-list', 'metadata', 'path',
+    'paused-for-cache', 'cache-buffering-state', 'demuxer-cache-time', 'aid', 'sid', 'vid', 'volume', 'mute', 'speed']);
+
+  // The same loadfile command, starting somewhere else.
+  const from = (params, at) => {
+    const more = params.slice(2).filter(p => !/^start=/.test(String(p)));
+    return ['loadfile', params[1], ...(more.length ? more : ['replace', '-1']), 'start=+' + Math.floor(at || 0)];
+  };
+  const raw = (method, params) => rawPost(JSON.stringify({ id: 0, type: 6, args: [method, params] }));
+
+  function begin(params) {
+    const start = params.slice(1).map(p => /^start=\+?([\d.]+)/.exec(String(p))).find(Boolean);
+    tv.pc = null;
+    tv.load = { id: ++tv.count, url: params[1], start: start ? Number(start[1]) * 1000 : 0, raw: params, ready: false };
+    tv.last = {};
+    raw('mpv-command', ['stop']);
+    tell({ type: 'load', id: tv.load.id, url: tv.load.url, start: tv.load.start });
+    // Say that the video is ready, because Stremio chooses its subtitles only after that.
+    setTimeout(() => {
+      if (!tv.load) return;
+      emit('mpv-event-video-ready', { loadId: tv.load.id, ready: false });
+      prop('track-list', []);
+      prop('sid', 'no');
+      prop('chapter-list', []);
+      prop('video-params', {});
+      prop('paused-for-cache', false);
+      prop('volume', 50);
+      emit('mpv-event-video-ready', { loadId: tv.load.id, ready: true });
+    });
+  }
+
+  // Go on playing on the PC, where the TV was.
+  function here() {
+    tv.pc = from(tv.load.raw, tv.last['time-pos']);
+    tv.pcTime = tv.last['time-pos'] || 0;
+    tv.load = null;
+    raw('mpv-command', tv.pc);
+    raw('mpv-set-prop', ['pause', false]);
+    if (tv.volume !== null) emit('mpv-prop-change', { name: 'volume', data: tv.volume });
+  }
+
+  // Returns true if the command was for the TV.
+  function take(method, params) {
+    if (!Array.isArray(params)) return false;
+    const [name, value] = params;
+    if (method === 'mpv-command') {
+      if (name === 'loadfile' && live()) { begin(params); return true; }
+      if (name === 'loadfile') { tv.load = null; tv.pc = params; tv.pcTime = 0; }
+      if (name === 'stop') tv.pc = null;
+      if (name === 'stop' && tv.load) {
+        tell({ type: 'stop', id: tv.load.id });
+        tv.load = null;
+        if (tv.volume !== null) emit('mpv-prop-change', { name: 'volume', data: tv.volume });
+      }
+      return false;
+    }
+    if (method !== 'mpv-set-prop' || !tv.load) return false;
+    if (!live()) {
+      // The app was closed while the TV played. Pressing play goes on here, on the PC.
+      if (name === 'pause' && !value) { here(); return false; }
+      return HIDDEN.has(name);
+    }
+    if (name === 'pause') { tell({ type: 'pause', value: !!value }); prop('pause', !!value); return true; }
+    if (name === 'time-pos') { tell({ type: 'seek', to: value * 1000 }); prop('time-pos', value); return true; }
+    if (name === 'volume') {
+      // A TV only knows louder and softer, so the slider goes back to the middle.
+      if (value !== 50) tell({ type: 'volume', up: value > 50 });
+      setTimeout(() => prop('volume', 50));
+      return true;
+    }
+    if (name === 'aid') {
+      const track = audio().find(t => String(t.id) === String(value));
+      if (track && String(tv.last.aid) !== String(track.id)) { tell({ type: 'audio', track: track.id }); prop('aid', track.id); }
+      return true;
+    }
+    if (name === 'speed') { if (value && value !== 1) setTimeout(() => prop('speed', 1)); return true; }
+    return HIDDEN.has(name);
+  }
+
+  function post(text) {
+    let message = null;
+    try { message = JSON.parse(text); } catch { /* not ours */ }
+    if (message && Array.isArray(message.args) && take(message.args[0], message.args[1])) return;
+    rawPost(text);
+  }
+
+  function add(type, cb, options) {
+    if (type !== 'message' || typeof cb !== 'function') return rawAdd(type, cb, options);
+    const own = event => {
+      let args = null;
+      try { args = JSON.parse(event.data).args; } catch { /* not ours */ }
+      if (Array.isArray(args) && args[0] === 'mpv-prop-change' && args[1]) {
+        if (args[1].name === 'volume' && !tv.load) tv.volume = args[1].data;
+        if (args[1].name === 'time-pos' && tv.pc && args[1].data) tv.pcTime = args[1].data;
+        if (tv.load && HIDDEN.has(args[1].name)) return;
+      }
+      if (tv.load && Array.isArray(args) && String(args[0]).startsWith('mpv-event-')) return;
+      cb(event);
+    };
+    listeners.set(cb, own);
+    rawAdd(type, own, options);
+  }
+  const remove = (type, cb, options) => { rawRemove(type, listeners.get(cb) || cb, options); listeners.delete(cb); };
+
+  // Take the place of the connection to the PC player, in whichever way this browser version allows.
+  const own = { postMessage: post, addEventListener: add, removeEventListener: remove };
+  const ways = [
+    () => Object.entries(own).forEach(([name, value]) => Object.defineProperty(shell, name, { value, configurable: true, writable: true })),
+    () => Object.defineProperty(window.chrome, 'webview', { value: own, configurable: true }),
+    () => Object.defineProperty(window, 'chrome', { value: new Proxy(window.chrome, { get: (t, k) => k === 'webview' ? own : Reflect.get(t, k) }), configurable: true }),
+  ];
+  for (const way of ways) {
+    try { way(); } catch { continue; }
+    if (window.chrome.webview.postMessage === post && window.chrome.webview.addEventListener === add) { tv.works = true; break; }
+  }
+
+  // The arrow keys skip 30 seconds while the TV plays.
+  window.addEventListener('keydown', event => {
+    if (!tv.load || !live() || event.ctrlKey || event.altKey || event.metaKey || !location.hash.startsWith('#/player')) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    tell({ type: 'skip', by: event.key === 'ArrowLeft' ? -30000 : 30000 });
+  }, true);
+
+  // What the TV is doing, from the app. Times are in milliseconds.
+  tv.state = s => {
+    tv.beat = Date.now();
+    const was = tv.on;
+    tv.on = s.on;
+    if (!s.on && tv.load) {
+      // This PC was chosen, or the app closes: then Stremio waits until you press play.
+      if (s.here) here(); else if (was) { prop('paused-for-cache', false); prop('pause', true); }
+    }
+    if (s.move && tv.pc) begin(from(tv.pc, tv.pcTime));
+    if (!s.on || !tv.load || s.id !== tv.load.id) return;
+    if (s.tracks && !tv.load.tracks) {
+      tv.load.tracks = true;
+      prop('aid', s.tracks.length ? s.tracks[0].id : null);
+      prop('track-list', s.tracks);
+    }
+    const change = (name, data) => { if (tv.last[name] !== data) prop(name, data); };
+    if (s.duration > 0) change('duration', s.duration / 1000);
+    if (s.time !== null) change('time-pos', s.time / 1000);
+    change('paused-for-cache', s.loading);
+    change('pause', s.paused);
+    if (s.ended) emit('mpv-event-ended', { reason: 'eof' });
+  };
+
+  // Stremio's player keeps the chosen subtitles in its React state.
+  const videoState = () => {
+    const read = fiber => {
+      let found = null;
+      for (let hook = fiber.memoizedState, n = 0; hook && typeof hook === 'object' && n < 300; hook = hook.next, n++) {
+        const value = hook.memoizedState;
+        if (value && typeof value === 'object' && value.current && typeof value.current === 'object' && typeof value.current.dispatch === 'function') tv.video = value.current;
+        if (Array.isArray(value) && value[0] && typeof value[0].onExtraSubtitlesDelayChanged === 'function') tv.menu = value[0];
+        if (!found && value && typeof value === 'object' && !Array.isArray(value) && 'selectedExtraSubtitlesTrackId' in value) found = value;
+      }
+      return found;
+    };
+    const root = [...document.querySelectorAll('body, body > *')].map(e => e[Object.keys(e).find(k => k.startsWith('__reactContainer$'))]).find(Boolean);
+    if (!root) return null;
+    const stack = [root.stateNode && root.stateNode.current || root];
+    for (let n = 0; stack.length && n < 50000; n++) {
+      const fiber = stack.pop();
+      if (typeof fiber.type === 'function' || fiber.tag === 0 || fiber.tag === 15 || fiber.tag === 11) {
+        const found = read(fiber);
+        if (found) return found;
+      }
+      if (fiber.sibling) stack.push(fiber.sibling);
+      if (fiber.child) stack.push(fiber.child);
+    }
+    return null;
+  };
+
+  // What is being watched, for the app's window.
+  tv.info = async () => {
+    const ready = x => x && x.type === 'Ready' ? x.content : null;
+    const out = { id: tv.load ? tv.load.id : null, page: location.hash.slice(0, 9), subs: null, chosen: false, settled: false, tracks: [] };
+    const player = window.core ? await window.core.getState('player') : null;
+    if (player) {
+      const meta = ready(player.metaItem) || {}, series = player.seriesInfo || {}, next = player.nextVideo;
+      const video = series.season != null && Array.isArray(meta.videos) ? meta.videos.find(v => v.season === series.season && v.episode === series.episode) : null;
+      Object.assign(out, {
+        name: meta.name || player.title || null, title: player.title || null, poster: meta.poster || null, background: meta.background || null,
+        season: series.season ?? null, episode: series.episode ?? null, episodeTitle: video ? video.title : null,
+        next: next ? { season: next.season ?? (next.seriesInfo || {}).season ?? null, episode: next.episode ?? (next.seriesInfo || {}).episode ?? null, title: next.title || null, thumbnail: next.thumbnail || null } : null,
+      });
+    }
+    const v = videoState();
+    if (v) {
+      const id = v.selectedExtraSubtitlesTrackId, track = id && (v.extraSubtitlesTracks || []).find(t => t.id === id);
+      const url = track && (track.fallbackUrl || track.url);
+      out.chosen = true;
+      out.tracks = (v.extraSubtitlesTracks || []).filter(t => /^https?:/i.test(t.fallbackUrl || t.url || '')).map(t => ({ id: t.id, lang: t.lang || '', label: t.label || '', origin: t.origin || '' }));
+      const settings = (((await window.core.getState('ctx')) || {}).profile || {}).settings || {}, on = ((player || {}).streamState || {}).subtitlesEnabled;
+      out.settled = !!id || on === false || (!on && !settings.subtitlesLanguage && !settings.secondarySubtitlesLanguage);
+      if (url && /^https?:/i.test(url)) out.subs = { id, url, delay: Math.round(v.extraSubtitlesDelay || 0), lang: track.lang || null };
+    }
+    return JSON.stringify(out);
+  };
+
+  // Choices made in the app's window go through Stremio, so that both show the same.
+  tv.pick = (what, value) => {
+    videoState();
+    if (!tv.load || !tv.video) return;
+    const set = (propName, propValue) => tv.video.dispatch({ type: 'setProp', propName, propValue });
+    const menu = tv.menu || {}, track = value && (menu.extraSubtitlesTracks || []).find(t => t.id === value);
+    if (what === 'subs' && typeof menu.onExtraSubtitlesTrackSelected === 'function' && (!value || track)) menu.onExtraSubtitlesTrackSelected(track || null);
+    else if (what === 'subs') { set('selectedSubtitlesTrackId', null); set('selectedExtraSubtitlesTrackId', value); }
+    if (what === 'delay' && typeof menu.onExtraSubtitlesDelayChanged === 'function') menu.onExtraSubtitlesDelayChanged(value);
+    else if (what === 'delay') set('extraSubtitlesDelay', value);
+    if (what === 'audio') set('selectedAudioTrackId', 'EMBEDDED_' + value);
+  };
+
+  tv.next = async () => {
+    const player = window.core && await window.core.getState('player');
+    const links = player && player.nextVideo && player.nextVideo.deepLinks;
+    const link = links && (links.player || links.metaDetailsStreams);
+    if (link) location.replace('#' + link.replace(/^#/, ''));
+    return !!link;
+  };
+})();

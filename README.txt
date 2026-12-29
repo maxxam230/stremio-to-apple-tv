@@ -1,0 +1,55 @@
+Stremio to Apple TV
+
+ON EACH APPLE TV, ONCE
+1. Install VLC from the App Store (free).
+2. Open VLC, go to Remote Playback and switch it on.
+
+ON THE PC, ONCE
+1. Close the older version and replace it with this "Stremio to Apple TV.exe". Your Apple TVs stay paired.
+2. Open it. Windows may say it doesn't know the app: choose "More info", then "Run anyway".
+   If the firewall asks, allow private networks only.
+3. New Apple TV? Switch it on, press the button at the top right, then Find Apple TVs and Add, and
+   type the code the TV shows.
+
+EVERY TIME
+1. Open the app and press Open Stremio. If Stremio is already open, it restarts once.
+2. Pick the TV at the top left, or "This PC". The app remembers your choice.
+3. Play something in Stremio. It starts on the TV. You don't need the cast button, and the next
+   episode goes to the TV too.
+4. Keep the app's window open while you watch. You can minimize it. Closing it stops the video on
+   the TV and the app. It never starts by itself.
+
+WHILE IT PLAYS
+- Use Stremio, the app's window or the Apple TV remote. They follow each other.
+- The left and right arrow keys skip 30 seconds. Quick presses become one jump. Space pauses, and
+  in the app's window the up and down keys change the volume.
+- The PC loads the next part in advance, about 64 MB. The lighter part of the time bar shows how far.
+  Skips within that part are fast. The video always goes through the PC, also with Real-Debrid.
+- Pick subtitles and audio in Stremio or in the app. Each change opens the video again once.
+  Another audio track works without converting in .mkv files. For other files the PC converts it,
+  which makes skipping slower.
+- With subtitles the Apple TV may ask if it can open VLC. The app answers that itself. If the
+  question stays, choose Open. If that doesn't work, the PC draws the subtitles into the picture,
+  and then every skip is slower.
+- Subtitles that are inside the video file: use the Apple TV remote.
+- Volume needs an Apple TV that controls your TV or speakers. If nothing happens, use its remote.
+- Leaving the video in Stremio stops it on the TV. Stremio remembers how far you watched.
+- Sound but no picture? Press the button at the top right, then Start again.
+
+IF IT DOESN'T WORK
+- Press the button at the top right, then "Copy text". It says what went wrong. Links to videos are
+  left out, but the names and addresses of your Apple TVs can be in it.
+- "This Stremio can't be linked": update Stremio. Until then, use the cast button in Stremio.
+- No Apple TV found: turn off any VPN on the PC, and check that both are on the same network.
+
+UPDATES
+- When you open the app, it asks GitHub if there is a newer version. Then a small window asks if you
+  want it: Yes, No, or Ignore this update. It never updates by itself or during a video.
+- The version before stays next to the app as "Stremio to Apple TV (previous).exe". If a new version
+  doesn't work, close the app and open that one.
+- The version number is in the settings, behind the button at the top right.
+
+While the app has Stremio open, other programs on this same PC could also reach Stremio's window.
+Other devices on the network can't.
+Your pairing keys are in %APPDATA%\stremio-appletv.json. Don't share that file.
+To remove everything, delete the app and that file.

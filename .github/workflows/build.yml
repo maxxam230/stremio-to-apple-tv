@@ -1,0 +1,72 @@
+name: Build
+# Every change is tested and built. A version tag such as v1.0.1 also makes a draft release,
+# which only becomes public when the owner publishes it.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --no-deps --only-binary :all: -r requirements.txt
+      - run: python -m unittest discover tests
+      - run: python build.py
+      - name: Start the program and see if its window page answers
+        shell: pwsh
+        run: |
+          $env:CONFIG = "$env:RUNNER_TEMP\test.json"
+          $app = Start-Process "dist\Stremio-to-Apple-TV.exe" -PassThru
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep 1
+            try { $s = Invoke-RestMethod http://127.0.0.1:8787/status; $ok = $true; break } catch {}
+          }
+          if (-not $ok) { throw "The program did not start" }
+          $s.log
+          $version = (Select-String -Path version.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
+          if ($s.version -ne $version) { throw "Wrong version: $($s.version)" }
+          if ((Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing).Content -notmatch "Stremio to Apple TV") { throw "The window is missing" }
+          taskkill /PID $app.Id /T /F
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program
+          path: dist/Stremio-to-Apple-TV.*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: program
+          path: dist
+      - name: Make a draft release with the changes of this version
+        run: |
+          version="${TAG#v}"
+          grep -qx "VERSION = \"$version\"" version.py || { echo "version.py does not say $version"; exit 1; }
+          awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          grep -q . notes.md || { echo "CHANGELOG.md says nothing about $version"; exit 1; }
+          gh release create "$TAG" --draft --verify-tag --title "$version" --notes-file notes.md dist/Stremio-to-Apple-TV.exe dist/Stremio-to-Apple-TV.zip

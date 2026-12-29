@@ -1,0 +1,276 @@
+"""Sends a video to the TV through this PC, and loads the next part in advance.
+
+The TV asks for the video again at every skip. Without this, each of those requests went back to the add-on
+and the debrid service. Now the PC remembers where the video really is, and mostly has that part already.
+"""
+import asyncio
+import re
+import time
+from collections import OrderedDict
+
+import aiohttp
+from aiohttp import web
+
+BLOCK = 256 * 1024
+AHEAD = 256  # blocks to load in advance: 64 MB
+KEEP = 768  # blocks to remember: 192 MB
+START = 4  # blocks at the beginning that are always kept
+CONTROL = 0x20  # a Matroska track type that players skip
+
+
+class Source:
+    def __init__(self, session, link, log=lambda *_: None):
+        self.session, self.link, self.log = session, link, log
+        self.direct = link  # where the link leads, so that the add-on isn't asked again at every skip
+        self.size = 0
+        self.type = "video/x-matroska"
+        self.plain = None  # True if the server can't start halfway a file
+        self.blocks = OrderedDict()
+        self.news = asyncio.Event()
+        self.opening = asyncio.Lock()
+        self.jobs = set()
+        self.at = 0  # the byte that was sent last
+        self.patches = {}  # byte position -> value
+        self.stamp = time.monotonic()
+
+    # -- from the internet -------------------------------------------------------
+    def request(self, start, end=""):
+        return self.session.get(self.direct, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"},
+                                timeout=aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=30))
+
+    async def open(self):
+        async with self.opening:
+            if self.plain is not None:
+                return
+            async with self.request(0, START * BLOCK - 1) as r:
+                r.raise_for_status()
+                total = re.match(r"bytes 0-\d+/(\d+)", r.headers.get("Content-Range", ""))
+                if r.status != 206 or not total:
+                    self.plain = True
+                    return
+                self.type = r.headers.get("Content-Type", self.type)
+                if r.history:
+                    self.direct = str(r.url)
+                data = await r.read()
+            self.size = int(total[1])
+            for i in range(0, len(data), BLOCK):
+                part = data[i:i + BLOCK]
+                if len(part) == self.length(i // BLOCK):
+                    self.store(i // BLOCK, part)
+            self.plain = False
+
+    def length(self, i):
+        return min(BLOCK, self.size - i * BLOCK)
+
+    def store(self, i, data):
+        self.blocks[i] = data
+        while len(self.blocks) > KEEP:
+            self.blocks.pop(next(n for n in self.blocks if n >= START))
+        self.news.set()
+        self.news = asyncio.Event()
+
+    async def fill(self, reader):
+        """Load the blocks that this reader needs next, and those after them."""
+        last, i, failed = (self.size - 1) // BLOCK, reader["at"], 0
+        while i <= last:
+            i = max(i, reader["at"])
+            if i in self.blocks:
+                self.blocks.move_to_end(i)
+                i += 1
+                continue
+            if i > reader["at"] + AHEAD:
+                await reader["moved"].wait()
+                reader["moved"].clear()
+                continue
+            try:
+                async with self.request(i * BLOCK) as r:
+                    if r.status != 206:
+                        if self.direct != self.link:
+                            self.direct = self.link  # the direct link has expired
+                            continue
+                        raise RuntimeError(f"the video's server answered {r.status}")
+                    if r.history:
+                        self.direct = str(r.url)
+                    while i <= last and i not in self.blocks:
+                        self.store(i, await r.content.readexactly(self.length(i)))
+                        failed = 0
+                        i += 1
+                        while i > reader["at"] + AHEAD:
+                            await reader["moved"].wait()
+                            reader["moved"].clear()
+                        if i < reader["at"]:
+                            break
+            except (aiohttp.ClientError, asyncio.TimeoutError, asyncio.IncompleteReadError, OSError, RuntimeError) as e:
+                failed += 1
+                if failed >= 5:
+                    self.log("the video's server stopped answering:", e or type(e).__name__)
+                    raise
+                await asyncio.sleep(0.4 * failed)
+
+    # -- to the TV ---------------------------------------------------------------
+    async def read(self, start, end):
+        """The bytes from start up to and including end."""
+        reader = {"at": start // BLOCK, "moved": asyncio.Event()}
+        job = asyncio.create_task(self.fill(reader))
+        self.jobs.add(job)
+        try:
+            while start <= end:
+                i = start // BLOCK
+                if i != reader["at"]:
+                    reader["at"] = i
+                    reader["moved"].set()
+                while i not in self.blocks:
+                    if job.done():
+                        job.result()  # raises what went wrong
+                        job = asyncio.create_task(self.fill(reader))
+                        self.jobs.add(job)
+                    news = self.news
+                    try:
+                        await asyncio.wait_for(news.wait(), 1)
+                    except asyncio.TimeoutError:
+                        pass
+                block = self.blocks[i]
+                part = block[start - i * BLOCK:end + 1 - i * BLOCK]
+                hits = [p for p in self.patches if start <= p < start + len(part)]
+                if hits:
+                    part = bytearray(part)
+                    for p in hits:
+                        part[p - start] = self.patches[p]
+                yield bytes(part)
+                start += len(part)
+        finally:
+            job.cancel()
+            self.jobs.discard(job)
+
+    async def bytes(self, start, count):
+        out = bytearray()
+        reader = self.read(start, min(start + count, self.size) - 1)
+        try:
+            async for part in reader:
+                out += part
+        finally:
+            await reader.aclose()
+        return bytes(out)
+
+    async def send(self, request):
+        """Answer the TV."""
+        await self.open()
+        if self.plain:
+            return await relay(self.session, self.link, request)
+        start, end, status = 0, self.size - 1, 200
+        wanted = re.match(r"bytes=(\d*)-(\d*)$", request.headers.get("Range", ""))
+        if wanted and (wanted[1] or wanted[2]):
+            status = 206
+            if wanted[1]:
+                start, end = int(wanted[1]), min(int(wanted[2]) if wanted[2] else end, end)
+            else:
+                start = max(0, self.size - int(wanted[2]))
+        if start > end:
+            return web.Response(status=416, headers={"Content-Range": f"bytes */{self.size}"})
+        headers = {"Content-Type": self.type, "Accept-Ranges": "bytes", "Content-Length": str(end - start + 1)}
+        if status == 206:
+            headers["Content-Range"] = f"bytes {start}-{end}/{self.size}"
+        out = web.StreamResponse(status=status, headers=headers)
+        await out.prepare(request)
+        if request.method == "HEAD":
+            return out
+        reader, at = self.read(start, end), start
+        try:
+            async for part in reader:
+                await out.write(part)
+                at += len(part)
+                self.at, self.stamp = at, time.monotonic()
+        except (ConnectionError, asyncio.CancelledError):
+            pass  # the TV skipped or stopped
+        finally:
+            await reader.aclose()
+        return out
+
+    def loaded(self):
+        """How far the video is loaded without a gap, as a part of the whole file."""
+        if not self.size:
+            return 0
+        i = self.at // BLOCK
+        while i in self.blocks:
+            i += 1
+        return min(1, max(self.at, i * BLOCK) / self.size)
+
+    def close(self):
+        for job in self.jobs:
+            job.cancel()
+        self.blocks.clear()
+
+    # -- another audio track -------------------------------------------------------
+    async def only_audio(self, wanted):
+        """Let the TV see just one audio track (1 is the first) by changing the type of the others in the file's
+        header. Everything keeps its place, so skipping works as usual. Returns False if this file can't do it."""
+        await self.open()
+        self.patches = {}
+        if self.plain or (await self.bytes(0, 4)) != b"\x1a\x45\xdf\xa3":
+            return False
+        tracks = await self.find_tracks()
+        if not tracks:
+            return False
+        start, data = tracks
+        found = []
+        for kind, at, size in elements(data):
+            if kind == 0xAE:
+                found += [start + at + p for k, p, n in elements(data[at:at + size]) if k == 0x83 and n == 1 and data[at + p] == 2]
+        if not 1 <= wanted <= len(found):
+            return False
+        self.patches = {p: CONTROL for n, p in enumerate(found, 1) if n != wanted}
+        return True
+
+    async def find_tracks(self):
+        at = 0
+        while at < min(self.size, 16 * 1024 * 1024):
+            head = await self.bytes(at, 12)
+            kind, skip, size = element(head)
+            if kind in (0x1A45DFA3, 0x18538067):
+                at += skip + (size if kind == 0x1A45DFA3 else 0)  # go into the segment
+            elif kind == 0x1654AE6B:
+                return at + skip, await self.bytes(at + skip, size) if size < 4 * 1024 * 1024 else None
+            elif kind == 0x1F43B675 or size is None:
+                return None
+            else:
+                at += skip + size
+        return None
+
+
+def element(data):
+    """The id, header length and size of the Matroska element that begins here."""
+    n = 9 - data[0].bit_length()
+    kind = int.from_bytes(data[:n], "big")
+    m = 9 - data[n].bit_length()
+    size = int.from_bytes(data[n:n + m], "big") & ((1 << (7 * m)) - 1)
+    return kind, n + m, None if size == (1 << (7 * m)) - 1 else size
+
+
+def elements(data):
+    at = 0
+    while at + 2 <= len(data):
+        if not data[at]:
+            return
+        kind, skip, size = element(data[at:at + 12])
+        if size is None:
+            return
+        yield kind, at + skip, size
+        at += skip + size
+
+
+async def relay(session, link, request):
+    """Pass a video on as it comes, for links that can't start halfway."""
+    headers = {"Accept-Encoding": "identity"}
+    if "Range" in request.headers:
+        headers["Range"] = request.headers["Range"]
+    async with session.request(request.method, link, headers=headers, timeout=aiohttp.ClientTimeout(total=None, sock_connect=15)) as r:
+        keep = {h: r.headers[h] for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges") if h in r.headers}
+        out = web.StreamResponse(status=r.status, headers=keep)
+        await out.prepare(request)
+        if request.method != "HEAD":
+            try:
+                async for chunk in r.content.iter_chunked(BLOCK):
+                    await out.write(chunk)
+            except ConnectionError:
+                pass
+        return out
