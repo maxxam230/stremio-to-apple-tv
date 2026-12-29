@@ -20,13 +20,13 @@ How sure something is: **tried** means tested on 29 December 2026 with Stremio's
 | Screen locks | The video pauses | VLC can go on with only the sound, if its setting allows it | The same as B |
 | Work for the PC | Little for most films, a lot for some | None | None |
 
-**B is not worth building.** A link can open VLC on the iPhone with the video and subtitles, but after that the app is blind. VLC's release notes mention "Remote Playback", which this app uses to follow and control VLC, only for the Apple TV (read; the source code could not be opened). No position means no saved place, no pausing from the laptop and no next episode. It would do less than C, which already exists.
+**B is rejected: the owner doesn't want VLC to open on the iPhone.** It wouldn't be worth building either. A link can open VLC on the iPhone with the video and subtitles, but after that the app is blind. VLC's release notes mention "Remote Playback", which this app uses to follow and control VLC, only for the Apple TV (read; the source code could not be opened). No position means no saved place, no pausing from the laptop and no next episode. It would do less than C, which already exists.
 
 **C is the way for outside the house.** Stremio's iPhone app left the App Store, but `web.stremio.com` works in Safari and can be put on the home screen. In its settings, "Play in external player" can be set to VLC. ([guide](https://troypoint.com/stremio-on-ios/), [more on players](https://docs.elfhosted.com/stremio-addons/guide/external-players/))
 
 ## Recommendation
 
-Build A, and start with the trial. Use C outside the house; that needs no code.
+Build A, and start with the trial. C needs no code, but opens VLC, so the owner doesn't want it for this.
 
 ## How A works
 
@@ -70,7 +70,7 @@ On a separate branch. A bare test page, no changes to the app's main screens.
 - [ ] The owner opens it on the iPhone once, and the page itself writes down what worked: picture, sound, time until it starts, a skip, the other track, the subtitles also in full screen, locking and unlocking, and a second video without touching the screen.
 - [ ] Look at the processor on the PC during each film.
 
-**Go on only if** the first three films play with picture and sound, and a skip takes less than about 3 seconds. Otherwise stop, and stay with C.
+**Go on only if** the first three films play with picture and sound, and a skip takes less than about 3 seconds. Otherwise stop, and tell the owner what failed.
 
 ## Step 2: a phone is a player
 
@@ -96,9 +96,15 @@ Files: `window.html`, `situation.py`, tests.
 
 - [ ] "This phone" next to the Apple TVs and "This PC". The laptop shows the phone by its name, and only while its page is open.
 - [ ] The video on top, the buttons that exist now below it, and full screen.
-- [ ] The first video needs a tap, because Safari doesn't start sound by itself: "Tap to play".
+- [ ] **"Tap to watch here."** When this phone is chosen and Stremio starts a video, the open page shows the poster, the title and one large button. The tap is needed anyway, because Safari doesn't start sound by itself. `situation.message` decides about this message, as always.
+- [ ] The page never opens VLC or another app, also not when a video doesn't work. Then it says so, and offers the Apple TV.
+- [ ] When the phone was locked or the page was in the background, the message is there as soon as the page is seen again. The laptop shows "Open the remote on your phone" meanwhile.
 - [ ] Safari hides our own buttons in full screen and shows its own. What someone does there also has to reach the app.
 - [ ] Show the owner pictures before going on.
+
+### Why not a real notification on the locked phone
+
+Looked into, and left out. On an iPhone, a website can only send one when it was added to the home screen, and through Apple's servers ([WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)). MDN lists it as only for secure (https) pages, "in some or all" browsers ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API)). The phone page is plain http on the home network. Making it https needs a certificate that the iPhone trusts, so a domain name or something to install on every phone. A separate notification app would send what is being watched through someone else's server. Neither fits "simple, and only on the home network".
 
 ## Step 5: finish
 
@@ -115,4 +121,4 @@ Files: `window.html`, `situation.py`, tests.
 
 ## Decided by the owner
 
-On 29 December 2026: it is for at home, with the PC on. So route A. This is not yet a yes to building; that comes after 1.2.2.
+On 29 December 2026: it is for at home, with the PC on. So route A. VLC must never open on the iPhone, and the phone should tell when there is something to watch: that became "Tap to watch here". This is not yet a yes to building; that comes after 1.2.2.
