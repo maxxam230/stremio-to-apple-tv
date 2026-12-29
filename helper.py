@@ -1259,6 +1259,7 @@ def make_app(manager):
     app.router.add_post("/controls/do", controls_do)
     app.router.add_get("/phone/ping", manager.phones.ping)
     app.router.add_get("/phone/icon.png", manager.phones.icon)
+    app.router.add_get("/icon.png", manager.phones.icon)
     app.router.add_get("/phone/pair/{code}", manager.phones.pair_page)
     app.router.add_post("/phone/pair/{code}", manager.phones.pair)
     app.router.add_get("/phone/{key}/", controls)
@@ -1752,6 +1753,19 @@ def is_free(port):
             return False
 
 
+def refresh_icon():
+    """After an update, Windows may still show the icon of the version before."""
+    try:
+        import ctypes
+        tell = ctypes.WinDLL("shell32").SHChangeNotify
+        tell.argtypes = [ctypes.c_long, ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_void_p]
+        tell.restype = None
+        tell(0x2000, 0x0005, str(update.program()), None)  # this file has changed
+        tell(0x08000000, 0x0000, None, None)  # draw all icons again
+    except (OSError, AttributeError):
+        pass  # not on Windows
+
+
 def is_this_app(port):
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}/", timeout=2) as r:
@@ -1784,6 +1798,8 @@ def main():
         return open_window()
     if update.program():
         update.places(update.program())[2].unlink(missing_ok=True)  # of an update that was interrupted
+        if "--updated" in sys.argv:
+            refresh_icon()
     try:
         asyncio.run(serve(open_window))
     except Exception as e:

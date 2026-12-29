@@ -1,5 +1,9 @@
 # Changes
 
+## 1.1.1
+
+- A new icon, also in the window and on your phone.
+
 ## 1.1.0
 
 - Your phone is a remote now, iPhone or Android. In the settings, press Connect a phone and scan the code. There is nothing to install.
