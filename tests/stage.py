@@ -1,0 +1,135 @@
+"""Everything around the app for one test: a stand-in for VLC, films, Stremio's server and Stremio's page."""
+import only_this_pc  # noqa: F401  first: it locks the network and the settings file
+import asyncio
+import json
+import time
+import warnings
+from unittest import mock
+
+import aiohttp
+from aiohttp import web
+
+import base
+import follow
+import manager
+import player
+import server
+from fake_vlc import HERE, FakeRemote, FakeVlc
+from test_app import mkv
+
+warnings.simplefilter("ignore", web.NotAppKeyWarning)
+
+
+async def until(true, seconds=12, what=""):
+    end = time.monotonic() + seconds
+    while not true():
+        if time.monotonic() > end:
+            raise AssertionError(what or "it took too long")
+        await asyncio.sleep(0.02)
+
+
+class Stage:
+    def __init__(self, **vlc):
+        self.vlc, self.runners, self.jobs, self.changes = FakeVlc(**vlc), [], [], []
+        self.said = {}  # what the app last told Stremio's page
+        self.ended = 0  # how often it said that the video ended
+        self.subs, self.number = None, 0
+
+    async def serve(self, app):
+        runner = web.AppRunner(app, shutdown_timeout=0.1)
+        self.runners.append(runner)
+        await runner.setup()
+        site = web.TCPSite(runner, HERE, 0)
+        await site.start()
+        return site._server.sockets[0].getsockname()[1]
+
+    def patch(self, *what):
+        change = mock.patch.object(*what)
+        change.start()
+        self.changes.append(change)
+
+    async def start(self):
+        await self.vlc.start()
+        film = mkv(1, 0) + b"\0" * 1_000_000
+
+        async def send(request):
+            asked = request.http_range
+            part = film[asked]
+            begin = asked.start or 0
+            return web.Response(body=part, status=206 if asked.start is not None else 200, headers={"Content-Range": f"bytes {begin}-{begin + len(part) - 1}/{len(film)}"})
+
+        async def probe(_request):
+            return web.json_response({"format": {"duration": FakeVlc.LENGTH / 1000}, "streams": [{"track": "audio", "index": n, "language": lang} for n, lang in ((1, "eng"), (2, "fra"))]})
+
+        async def subtitles(_request):
+            return web.Response(text="1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+        app = web.Application()
+        app.router.add_get("/hlsv2/probe", probe)
+        app.router.add_get("/s.srt", subtitles)
+        app.router.add_get("/{film}.mkv", send)
+        self.films = f"http://{HERE}:{await self.serve(app)}"
+        self.patch(follow, "SERVER", self.films)
+        self.patch(player, "address_for", lambda _peer: HERE)
+        self.patch(player, "Remote", lambda _tv: FakeRemote(self.vlc))
+        self.patch(base, "CONFIG", {"tvs": [{"id": "tv", "name": "TV", "identifier": "i", "address": HERE, "port": self.vlc.port}]})
+        self.session = aiohttp.ClientSession()
+        self.manager = manager.Manager(self.session)
+        self.player, self.follower = self.manager.players[0], self.manager.follower
+        self.patch(base, "PORT", await self.serve(server.make_app(self.manager)))
+
+    async def stop(self):
+        for job in [*self.jobs, *self.manager.watchers.values()]:
+            job.cancel()
+        self.manager.follower.closing = True
+        self.player.generation += 1  # ends what is still being prepared
+        self.player.forget()
+        await self.session.close()
+        await self.vlc.stop()
+        for runner in self.runners:
+            await runner.cleanup()
+        for change in reversed(self.changes):
+            change.stop()
+
+    def film(self, name="one"):
+        return f"{self.films}/{name}.mkv"
+
+    # -- the window ----------------------------------------------------------
+    async def press(self, do, **more):
+        """A button in the app's window."""
+        async with self.session.post(f"http://{HERE}:{base.PORT}/controls/do", json={"do": do, **more}) as r:
+            return await r.json(content_type=None) if r.status != 409 else {"error": "nothing plays"}
+
+    @property
+    def now(self):
+        return self.manager.status()["now"] or {"state": "stopped", "time": 0}
+
+    async def shows(self, state, near=None, seconds=12):
+        await until(lambda: self.now["state"] == state and (near is None or abs(self.now["time"] - near) < 4000), seconds,
+                    lambda: f"the window should show {state} {near or ''}, but shows {self.now}")
+
+    async def plays(self, near=None, seconds=12):
+        """Both VLC and the window say that it plays, at about this place."""
+        await until(lambda: self.vlc.playing and (near is None or abs(self.vlc.now() - near) < 4000), seconds, f"VLC should play {near or ''}: {self.vlc.log[-6:]}")
+        await self.shows("playing", near, seconds)
+
+    async def knows_length(self):
+        await until(lambda: self.player.vlc.duration > 0)
+
+    # -- Stremio's page ------------------------------------------------------
+    def link_stremio(self):
+        async def js(code, wait=False, timeout=10):
+            if ".state(" in code:
+                said = json.loads(code[code.index(".state(") + 7:-1])
+                self.ended += bool(said.get("ended"))
+                self.said = said
+            elif ".info()" in code:
+                return json.dumps({"id": self.number, "chosen": True, "settled": True, "subs": self.subs, "name": "A film"})
+        self.follower.js, self.follower.on, self.follower.state = js, True, "on"
+        self.jobs += [asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop())]
+
+    async def stremio(self, type, **more):
+        await self.follower.hear({"type": type, **more})
+
+    def play_in_stremio(self, film="one", start=0):
+        self.number += 1
+        self.jobs.append(asyncio.create_task(self.stremio("load", id=self.number, url=self.film(film), start=start)))

@@ -16,7 +16,7 @@ A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio o
 8. Audio and subtitles from add-ons must keep working. No "skip intro" button.
 9. The window looks modern and calm. Every message is short and plain, with at most one main button.
 10. **A release goes out only after the owner's yes.** Also when you could press Publish yourself.
-11. **Never connect to or test on the owner's real Apple TV**, and don't ask the owner to test on it for you. Use the automatic tests and the stand-in for VLC. This also means: don't start `app\main.py` or the .exe on the owner's PC. Even with an empty settings file, the app searches the home network for VLC. What only a real Apple TV can show goes in the plan under "Not checked on a real Apple TV"; never call it confirmed.
+11. **Never connect to or test on the owner's real Apple TV**, and don't ask the owner to test on it for you. Use the automatic tests and the stand-in for VLC. The owner's PC, Stremio and VLC for Windows may be used. But never start `app\main.py` or the .exe there without the lock of `tests/only_this_pc.py`: even with an empty settings file, the app searches the home network for VLC. What only a real Apple TV can show goes in the plan under "Not checked on a real Apple TV"; never call it confirmed.
 12. Keep replies to the owner short and in plain words: what works now, and what they should do.
 
 ## This repository is public
@@ -35,7 +35,7 @@ A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio o
 ```
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install --no-deps --only-binary :all: -r requirements.txt
-.venv\Scripts\python -m unittest discover -s tests
+.venv\Scripts\python tests\run.py
 .venv\Scripts\python tests\measure.py
 .venv\Scripts\python build.py
 ```

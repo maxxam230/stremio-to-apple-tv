@@ -1,4 +1,4 @@
-ho"""Checks the lock that keeps the tests away from the home network, and so from a real Apple TV."""
+"""Checks the lock that keeps the tests away from the home network, and so from a real Apple TV."""
 import only_this_pc  # first: it locks the network and the settings file
 import asyncio
 import os

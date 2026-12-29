@@ -74,7 +74,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 
 ## The tests
 
-`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts. `tests/fake_vlc.py` behaves like VLC 3.7.4, and `tests/measure.py` times the player on it.
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, `tests/test_playing.py` plays from start to end. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time.
 
 ## The settings file
 

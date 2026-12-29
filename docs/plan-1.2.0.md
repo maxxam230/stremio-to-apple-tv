@@ -2,7 +2,7 @@
 
 > **For the agent that picks this up:** read `CLAUDE.md` and `docs/architecture.md` first. The owner has agreed to this plan, so you can build it without asking for a go. Work from top to bottom and tick the boxes. After each task: run the tests and `tests/measure.py`, check the lines under "On the stand-in", commit, push, and tell the owner what changed. Stop for the owner where a task says so.
 >
-> **Never connect to or test on the owner's real Apple TV** (rule 11 in `CLAUDE.md`). The owner decided this on 29 December 2026. Add what the stand-in can't show to "Not checked on a real Apple TV" at the end.
+> **Never connect to or test on the owner's real Apple TV** (rule 11 in `CLAUDE.md`). The owner decided this on 29 December 2026. The owner's PC, Stremio and VLC for Windows may be used. Add what the stand-in can't show to "Not checked on a real Apple TV" at the end.
 
 **Goal:** VLC stays open for as long as the app is open, the app always says clearly what is going on, and the laptop is in charge.
 
@@ -21,7 +21,7 @@ Nothing else of 1.2.0 is built. Everything below is design, not code.
 
 What the owner saw on real hardware:
 
-- 1.0.0: another audio track, the next episode, and one 30-second skip dropped to the Apple TV home screen, and VLC didn't come back. 1.1.0 should fix this. On the stand-in it works, except when VLC quits during a skip (see Task 0). **Not confirmed on a real Apple TV.**
+- 1.0.0: another audio track, the next episode, and one 30-second skip dropped to the Apple TV home screen, and VLC didn't come back. 1.1.0 should fix this. On the stand-in it works (see Task 0). **Not confirmed on a real Apple TV.**
 - The app said "paused with the TV remote" when nobody had touched the remote.
 - The app was open with Stremio closed, but showed an old video in VLC instead of saying that Stremio wasn't running.
 - 1.0.0 didn't offer the update. Causes, found in the code: the pop-up is hidden while VLC has any video, also an old paused one, and the app looks only once, at the start, without trying again.
@@ -33,23 +33,22 @@ What the owner saw on real hardware:
 - [x] `tests/measure.py`: first start, four quick skips, pause, play, another audio track, next episode and stop, on three stand-ins at once.
 - [x] Note the numbers to beat (version 1.1.1):
 
-| Step | Normal | VLC quits on a skip | `menu` does nothing, VLC quits on closing |
+| Step | Normal | VLC quits on the first skip | `menu` does nothing, VLC quits on closing |
 | --- | --- | --- | --- |
-| First start | 0.5 s | 0.6 s | 0.5 s |
-| Four quick skips | 4.0 s | **fails** | 4.0 s |
-| Pause, play | at once | **fails** (VLC is gone) | at once |
-| Another audio track | 2.2 s | 1.5 s (VLC opens again) | 5.0 s |
-| Next episode | 2.2 s | 2.3 s | 5.0 s |
-| Stop | 1.7 s | 1.7 s | **fails** (VLC stays closed) |
+| First start | 1.2 s | 1.2 s | 1.2 s |
+| Four quick skips | 0.8 s | 10.1 s (VLC opens again) | 0.8 s |
+| Pause, play | at once | at once | at once |
+| Another audio track, at the same spot | 4.5 s | 4.5 s | 7.0 s |
+| Next episode | 2.2 s | 2.2 s | 4.8 s |
+| Stop | 1.5 s | 1.5 s | 3.0 s (VLC stays closed) |
 
 These seconds are only for comparing with a later run. A real Apple TV takes longer to open VLC and to load.
 
 What this showed:
 
 - Normally all is well: VLC never quits, and never gets a video too soon.
-- **When VLC quits during a skip, the app doesn't open it again**, and `Player.state` still says that it plays. Only the next video opens VLC. Task 2 fixes this.
-- When VLC quits on closing, the next video still plays, but a switch takes more than twice as long. After a stop, VLC stays closed.
-- The path through Stremio (`Follower`, `bridge.js`) is not measured here.
+- When VLC quits during a skip, the app opens it again, but only after 6 seconds, and about 6 seconds too far: it keeps counting while VLC is gone. With Stremio's cast button (the backup) it isn't opened again at all. Task 2 fixes both.
+- When VLC quits on closing, the next video still plays, but slower. After a stop, VLC stays closed.
 
 ## Task 1: one state per part
 
@@ -149,7 +148,7 @@ Files: `window.html`, `update.py`, `manager.py`, tests.
 - [ ] Update during a video: the button says "Stop the video and update".
 - [ ] Put this in one class in `update.py`, so `Manager` doesn't keep its own copy of the state.
 
-*As tests:* a stand-in for GitHub offers a newer version, nothing newer, a wrong file, and no answer at all. Don't start the .exe on the owner's PC: it searches the home network. GitHub starts it in the build.
+*As tests:* a stand-in for GitHub offers a newer version, nothing newer, a wrong file, and no answer at all. Don't start the .exe on the owner's PC: it searches the home network, and it has no lock. GitHub starts it in the build.
 
 ## Task 6: finish and release
 

@@ -1,136 +1,69 @@
-"""Measures the player against the stand-in for VLC, never against an Apple TV: python tests/measure.py
+"""Measures playing on the stand-in for VLC, never on an Apple TV: python tests/measure.py
 
 The seconds only say something compared with an earlier run: a real Apple TV takes longer to open VLC and to load.
 """
-import only_this_pc  # noqa: F401  first: it locks the network and the settings file
+from stage import Stage, until  # first: it locks the network and the settings file
 import asyncio
-import os
-import socket
 import subprocess
 import sys
 import time
-import warnings
-from pathlib import Path
-from unittest import mock
 
-import aiohttp
-from aiohttp import web
-
-import base
-import manager
-import player
-import server
-from test_app import mkv
-
-HERE = "127.0.0.1"
+KINDS = {
+    "normal": {},
+    "skip": {"crash": "seek"},
+    "close": {"crash": "ended", "menu": False},
+}
+NAMES = {"normal": "Normal", "skip": "VLC quits on the first skip", "close": "The menu button does nothing, and VLC quits on closing"}
 
 
-class FakeRemote:
-    """Does what the Companion protocol would do, with the stand-in."""
-    host, paired, atv = HERE, True, None
-
-    def __init__(self, session, port):
-        self.session, self.at = session, f"http://{HERE}:{port}"
-
-    async def open(self, link):
-        await (await self.session.get(self.at + "/_launch")).read()
-        if link != player.VLC_APP:
-            await (await self.session.post(self.at + "/_deeplink", json={"link": link})).read()
-
-    async def press(self, button):
-        if button == "menu":
-            await (await self.session.get(self.at + "/_menu")).read()
-
-
-async def until(true, seconds=12):
-    end = time.monotonic() + seconds
-    while not true():
-        if time.monotonic() > end:
-            raise TimeoutError
-        await asyncio.sleep(0.02)
-
-
-async def measure(name, tv, films, session):
-    lines, vlc = [], tv.vlc
+async def measure(kind):
+    s = Stage(**KINDS[kind])
+    await s.start()
+    s.link_stremio()
+    print("\n" + NAMES[kind])
 
     async def step(what, do, done):
         began = time.monotonic()
         try:
             await do()
-            await until(done)
-            lines.append(f"  {what:<22}{time.monotonic() - began:5.1f} s")
-        except TimeoutError:
-            lines.append(f"  {what:<22}FAILED: state {tv.state}, VLC {vlc.status()}")
+            await until(done, 15)
+            print(f"  {what:<22}{time.monotonic() - began:5.1f} s")
+        except AssertionError:
+            print(f"  {what:<22}FAILED: the window shows {s.now['state']}, VLC is {'open' if s.vlc.open else 'closed'}")
 
-    async def show(film, audio="", start=0):
-        tv.open(film, audio=audio, start=start)
+    async def load(film):
+        s.play_in_stremio(film)
 
-    def plays(film, audio=""):
-        return lambda: tv.state == "PLAYING" and tv.showing == (film, "", 0, audio) and vlc.playing
+    async def next_episode():
+        await s.stremio("stop", id=s.number)
+        s.play_in_stremio("two")
 
     async def four_skips():
-        nonlocal goal
-        goal = tv.place() + 120000
         for _ in range(4):
-            await tv.skip(30000)
+            await s.stremio("skip", by=30000)
             await asyncio.sleep(0.15)
 
-    goal = 0
-    one, two = films
-    for film in films:
-        tv.tracks[film] = [1, 2]
-    await step("first start", lambda: show(one), plays(one))
-    await asyncio.sleep(2.5)  # until VLC knows the length
-    await step("four quick skips", four_skips, lambda: vlc.connected and vlc.playing and time.monotonic() > vlc.settled and abs(tv.place() - goal) < 8000)
-    await step("pause", tv.pause, lambda: vlc.status() == "paused")
-    await step("play", tv.resume, lambda: vlc.status() == "playing")
-    await step("another audio track", lambda: show(one, "0:2", tv.place()), plays(one, "0:2"))
-    await step("next episode", lambda: show(two), plays(two))
-    await step("stop", tv.halt, lambda: vlc.status() == "idle")
-    seen = (await (await session.get(tv.remote.at + "/_log")).json())["log"]
-    count = lambda word: sum(entry[0] == word for entry in seen)
-    lines.append(f"  VLC quit: {count('CRASH')}, sound without a picture: {count('NOPICTURE')}, menu presses: {count('MENU')}")
-    return "\n".join([name, *lines])
+    def plays(count, near=0):
+        return lambda: s.vlc.playing and s.now["state"] == "playing" and s.vlc.count("open") >= count and abs(s.vlc.now() - near) < 8000
 
-
-async def main():
-    warnings.simplefilter("ignore")
-    kinds = {"Normal": {}, "VLC quits on a skip": {"CRASH": "seek"}, "The menu button does nothing, and VLC quits on closing": {"CRASH": "ended", "NOMENU": "1"}}
-    ports = []
-    for _ in range(len(kinds) + 2):
-        with socket.socket() as s:
-            s.bind((HERE, 0))
-            ports.append(s.getsockname()[1])
-    films_port, base.PORT, *vlc_ports = ports
-    base.CONFIG["tvs"] = [{"id": str(p), "name": kind, "identifier": str(p), "address": HERE, "port": p} for kind, p in zip(kinds, vlc_ports)]
-    vlcs = [subprocess.Popen([sys.executable, str(Path(__file__).with_name("fake_vlc.py")), str(p)], env={**os.environ, **extra}) for p, extra in zip(vlc_ports, kinds.values())]
-    try:
-        async with aiohttp.ClientSession() as session:
-            films = Path(only_this_pc.folder.name) / "films"
-            films.mkdir()
-            for name in ("one.mkv", "two.mkv"):
-                (films / name).write_bytes(mkv(1, 0) + b"\0" * 3_000_000)
-            site = web.Application()
-            site.router.add_static("/", films)
-            everything = manager.Manager(session)
-            for app, port in ((site, films_port), (server.make_app(everything), base.PORT)):
-                runner = web.AppRunner(app)
-                await runner.setup()
-                await web.TCPSite(runner, HERE, port).start()
-            for tv, port in zip(everything.players, vlc_ports):
-                tv.remote = tv.vlc.remote = FakeRemote(session, port)
-                while not await tv.vlc.answers(HERE, port):
-                    await asyncio.sleep(0.1)
-            links = [f"http://{HERE}:{films_port}/{n}.mkv" for n in ("one", "two")]
-            with mock.patch.object(player, "address_for", lambda _peer: HERE):
-                results = await asyncio.gather(*(measure(kind, tv, links, session) for kind, tv in zip(kinds, everything.players)))
-            print("\n" + "\n".join(results))
-            for job in everything.watchers.values():
-                job.cancel()
-    finally:
-        for process in vlcs:
-            process.kill()
+    await step("first start", lambda: load("one"), plays(1))
+    await s.knows_length()
+    goal = s.vlc.now() + 120_000
+    await step("four quick skips", four_skips, plays(1, goal))
+    await step("pause", lambda: s.stremio("pause", value=True), lambda: s.vlc.url and not s.vlc.playing and s.now["state"] == "paused")
+    await step("play", lambda: s.stremio("pause", value=False), plays(1, goal))
+    await step("another audio track", lambda: s.stremio("audio", track=2), plays(s.vlc.count("open") + 1, goal))
+    await step("next episode", next_episode, plays(s.vlc.count("open") + 1))
+    await step("stop", lambda: s.stremio("stop", id=s.number), lambda: s.vlc.url is None and s.now["state"] == "stopped")
+    print(f"  VLC quit: {s.vlc.count('crash')}, open at the end: {s.vlc.open}, sound without a picture: {s.vlc.count('no picture')}, left with menu: {s.vlc.count('left VLC')}")
+    await s.stop()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if len(sys.argv) > 1:
+        asyncio.run(measure(sys.argv[1]))
+    else:
+        runs = [subprocess.Popen([sys.executable, __file__, kind], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for kind in KINDS]
+        for run in runs:
+            text = run.communicate()[0]
+            print(text[text.rindex("\n\n") + 1:] if "Traceback" in text else "\n".join(line for line in text.splitlines() if line.startswith("  ") or line in NAMES.values()))
