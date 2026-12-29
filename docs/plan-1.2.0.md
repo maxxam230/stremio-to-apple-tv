@@ -1,5 +1,7 @@
 # Plan for version 1.2.0
 
+> **Finished.** The owner published 1.2.0 on 29 December 2026. What comes next is in [plan-1.3.0.md](plan-1.3.0.md). Keep this file for the facts and rejected ideas at the end.
+
 > **For the agent that picks this up:** read `CLAUDE.md` and `docs/architecture.md` first. The owner has agreed to this plan, so you can build it without asking for a go. Work from top to bottom and tick the boxes. After each task: run the tests and `tests/measure.py`, check the lines under "On the stand-in", commit, push, and tell the owner what changed. Stop for the owner where a task says so.
 >
 > **Never connect to or test on the owner's real Apple TV** (rule 11 in `CLAUDE.md`). The owner decided this on 29 December 2026. The owner's PC, Stremio and VLC for Windows may be used. Add what the stand-in can't show to "Not checked on a real Apple TV" at the end.
@@ -12,7 +14,7 @@
 
 Done and on `main`:
 
-- [x] 1.0.0, 1.1.0 and 1.1.1 are published. 1.1.1 is the newest.
+- [x] 1.0.0, 1.1.0 and 1.1.1 were published before this.
 - [x] `helper.py` (1,800 lines) is split into the parts in `app/`. Behaviour is unchanged. 23 tests pass.
 - [x] IntelliJ project with run buttons (`docs/intellij.md`). Made by hand, **not yet opened in a real IntelliJ**.
 - [x] `CLAUDE.md`, `docs/architecture.md`, and a stand-in for VLC (`tests/fake_vlc.py`).
@@ -161,8 +163,8 @@ Files: `window.html`, `update.py`, `manager.py`, tests.
 - [x] Look through the changes since 1.1.1 for personal information, secrets and links.
 - [x] Run `tests/real_stremio.py` once more on the finished code.
 - [x] Add 1.2.0 to `CHANGELOG.md`, in words for users. Set `VERSION` to 1.2.0 in the last commit and push.
-- [ ] Check that the build succeeded and made a draft with the .exe and the zip.
-- [ ] **Stop. Tell the owner that the draft is ready.** They publish it: Releases, the pencil, Publish release. Then they update their installed app through its own pop-up, which is the real test of updating.
+- [x] Check that the build succeeded and made a draft with the .exe and the zip.
+- [x] **Stop. Tell the owner that the draft is ready.** They publish it: Releases, the pencil, Publish release. Then they update their installed app through its own pop-up, which is the real test of updating.
 
 ## Later, not in 1.2.0
 

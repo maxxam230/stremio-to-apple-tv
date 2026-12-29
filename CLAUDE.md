@@ -2,11 +2,11 @@
 
 A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is the agreed plan for the next version: what is done, what is left, and in which order. Tick its boxes as you go.
+**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is the plan for the next version. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected.
 
 ## Rules from the owner
 
-1. **Plan first** before a big change. When something is unclear, ask. 1.2.0 is already agreed, so don't ask for that again.
+1. **Plan first** before a big change. When something is unclear, ask.
 2. **No duplicate methods.** Before writing one, search for one that does it. Shared behaviour lives in one place: one way to pause, one to skip, one to close a video, one place that decides which message is shown. If two methods look alike, merge them in the same change.
 3. **VLC opens only when the app opens, and closes only when the app closes.** Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot.
 4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
@@ -71,4 +71,4 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. A change there can only be checked in the real Stremio, so keep those small and tell the owner that it is unchecked.
 - PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.
 
-More of these, with what was tried and rejected, are at the end of the plan.
+More of these, with what was tried and rejected, are at the end of [docs/plan-1.2.0.md](docs/plan-1.2.0.md).
