@@ -113,6 +113,6 @@ Files: `window.html`, `situation.py`, tests.
 - Whether pressing play on the lock screen goes on with only the sound, and what a small floating video does when the phone locks.
 - Whether subtitles from add-ons show in full screen.
 
-## For the owner to decide
+## Decided by the owner
 
-Where should this work? **At home, with the PC on:** this plan. **Also outside, or with the PC off:** then route C is the answer, and this plan adds little.
+On 29 December 2026: it is for at home, with the PC on. So route A. This is not yet a yes to building; that comes after 1.2.2.
