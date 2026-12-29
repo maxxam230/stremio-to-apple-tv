@@ -40,4 +40,21 @@ python build.py
 
 A new version: change `app/version.py` and describe it in `CHANGELOG.md`. GitHub then builds a draft release, which only goes out once it is published.
 
+## How long does a phone stay connected?
+
+Until you remove it. There is no time limit. Only the QR code itself expires: it works once, for 10 minutes.
+
+| What happens | Does the phone still work? |
+| --- | --- |
+| You close the app or restart the PC | Yes, as soon as the app is open again |
+| The app updates | Yes |
+| The phone locks or leaves the Wi-Fi | Yes, it connects again by itself when it is back |
+| The PC gets another address, for example after the router restarts | Usually. Close the app and open it again. If the phone still can't find the PC, scan a new code |
+| You clear Safari or Chrome | Yes, if you still have the page, a bookmark or the icon on the home screen. The key is in the page's address |
+| You lose that page and have no icon | No, scan a new code |
+| You press Remove next to the phone in the settings | No, it stops right away |
+| You delete `%APPDATA%\stremio-appletv.json` | No, scan a new code. The Apple TVs have to be added again too |
+
+Tip: add the page to the phone's home screen, so you can't lose it. Don't share its address: whoever has it can control your video while on your network.
+
 Not made by or connected to Stremio, VideoLAN or Apple.
