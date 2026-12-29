@@ -161,7 +161,7 @@ Files: `window.html`, `update.py`, `manager.py`, tests.
 - [x] Look through the changes since 1.1.1 for personal information, secrets and links.
 - [x] Run `tests/real_stremio.py` once more on the finished code.
 - [x] Add 1.2.0 to `CHANGELOG.md`, in words for users. Set `VERSION` to 1.2.0 in the last commit and push.
-- [ ] Check that the build succeeded and made a draft with the .exe and the zip.
+- [x] Check that the build succeeded and made a draft with the .exe and the zip.
 - [ ] **Stop. Tell the owner that the draft is ready.** They publish it: Releases, the pencil, Publish release. Then they update their installed app through its own pop-up, which is the real test of updating.
 
 ## Later, not in 1.2.0
