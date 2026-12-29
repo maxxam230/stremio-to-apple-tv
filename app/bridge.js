@@ -52,6 +52,9 @@
     tv.load = null;
     raw('mpv-command', tv.pc);
     raw('mpv-set-prop', ['pause', false]);
+    // The PC player was never paused, so it doesn't report this. Without it, Stremio's pause button does nothing.
+    prop('pause', false);
+    prop('paused-for-cache', false);
     if (tv.volume !== null) emit('mpv-prop-change', { name: 'volume', data: tv.volume });
   }
 

@@ -15,10 +15,10 @@ import warnings
 import webbrowser
 from pathlib import Path
 
-import aiohttp
 from aiohttp import web
 
 import base
+import media
 import update
 from base import without_links
 from dlna import start_ssdp, watch_stremio
@@ -30,7 +30,7 @@ NAME = "Stremio to Apple TV"  # the window's title ends with this
 
 
 async def serve(ready):
-    async with aiohttp.ClientSession() as session:
+    async with media.new_session() as session:
         manager = Manager(session)
         runner = web.AppRunner(make_app(manager), access_log=None)
         await runner.setup()

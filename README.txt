@@ -43,6 +43,7 @@ IF IT DOESN'T WORK
 - The app says what is wrong, often with a button to fix it.
 - Still stuck? Press the button at the top right, then Help and "Copy text". Links to videos are
   left out, but the names and addresses of your Apple TVs can be in it.
+- "This stream doesn't work": the server of that stream refuses it. Pick another one in Stremio.
 - "This Stremio can't be linked": update Stremio. Until then, use the cast button in Stremio.
 - No Apple TV found: turn off any VPN on the PC, and check that both are on the same network.
 

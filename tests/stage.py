@@ -7,12 +7,12 @@ import time
 import warnings
 from unittest import mock
 
-import aiohttp
 from aiohttp import web
 
 import base
 import follow
 import manager
+import media
 import player
 import server
 from fake_vlc import HERE, FakeRemote, FakeVlc
@@ -73,7 +73,7 @@ class Stage:
             """A server that only takes a link exactly as it was made. It leads to another one that does the same."""
             self.asked.append(request.raw_path)
             if request.raw_path == SIGNED:
-                raise web.HTTPFound(SIGNED_TOO)
+                return web.Response(status=302, headers={"Location": SIGNED_TOO})  # web.HTTPFound would tidy it up
             return await send(request) if request.raw_path == SIGNED_TOO else web.Response(status=403)
 
         async def probe(_request):
@@ -92,7 +92,7 @@ class Stage:
         self.patch(player, "address_for", lambda _peer: HERE)
         self.patch(player, "Remote", lambda _tv: FakeRemote(self.vlc))
         self.patch(base, "CONFIG", {"tvs": [{"id": "tv", "name": "TV", "identifier": "i", "address": HERE, "port": self.vlc.port}]})
-        self.session = aiohttp.ClientSession()
+        self.session = media.new_session()
         self.manager = manager.Manager(self.session)
         self.player, self.follower = self.manager.players[0], self.manager.follower
         self.patch(base, "PORT", await self.serve(server.make_app(self.manager)))

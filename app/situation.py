@@ -52,6 +52,8 @@ def message(f, phone=False):
         return show("Opening VLC again…", "It goes on at the same spot.")
     if f.trouble == "keeps-closing":
         return show("VLC keeps closing", "Try again, or play something else.", "Try again", "play", True)
+    if f.trouble == "refused":
+        return show("This stream doesn’t work", "Pick another one in Stremio.", "Try again", "play", True)
     if f.trouble == "failed":
         return show("The video could not play", f.detail, "Try again", "play", True)
     if f.trouble == "confirm":

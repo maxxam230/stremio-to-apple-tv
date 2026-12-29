@@ -5,11 +5,14 @@ and the debrid service. Now the PC remembers where the video really is, and most
 """
 import asyncio
 import re
+import string
 import time
 from collections import OrderedDict
+from urllib.parse import quote, urlsplit
 
 import aiohttp
 from aiohttp import web
+from yarl import URL
 
 BLOCK = 256 * 1024
 AHEAD = 256  # blocks to load in advance: 64 MB
@@ -18,10 +21,29 @@ START = 4  # blocks at the beginning that are always kept
 CONTROL = 0x20  # a Matroska track type that players skip
 
 
+class Refused(Exception):
+    """The server behind a link doesn't give the video."""
+
+
+def new_session():
+    """For everything this app asks for. A link that another one leads to has to stay as it is too."""
+    return aiohttp.ClientSession(requote_redirect_url=False)
+
+
+def fetch(session, link, timeout, method="GET", headers=None):
+    """Ask for a link of an add-on, the way Stremio's own player (mpv) does. aiohttp would tidy the link up and say that
+    it is Python, and some servers refuse that. Only what can't be in a request at all is changed, such as a space."""
+    exact = URL(quote(link, safe=string.punctuation), encoded=True)
+    return session.request(method, exact, headers={"User-Agent": "libmpv", **(headers or {})}, timeout=timeout)
+
+
 class Source:
+    RETRY = 1, 3  # seconds before asking again when a server refuses, because that can pass
+
     def __init__(self, session, link, log=lambda *_: None):
         self.session, self.link, self.log = session, link, log
         self.direct = link  # where the link leads, so that the add-on isn't asked again at every skip
+        self.refused = False  # whether the server still said no after trying again
         self.size = 0
         self.type = "video/x-matroska"
         self.plain = None  # True if the server can't start halfway a file
@@ -36,29 +58,48 @@ class Source:
 
     # -- from the internet -------------------------------------------------------
     def request(self, start, end=""):
-        return self.session.get(self.direct, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"},
-                                timeout=aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=30))
+        return fetch(self.session, self.direct, headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"},
+                     timeout=aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=30))
+
+    def refuses(self, r):
+        """Whether this answer is a no. The log tells who said it, without the link."""
+        if r.status < 400:
+            return False
+        where = "this PC" if urlsplit(str(r.url)).hostname in ("127.0.0.1", "localhost") else "a server on the internet"
+        self.log(f"the video was refused: {r.status} from {where},", "after being sent on" if r.history else "the first one that was asked")
+        return True
 
     async def open(self):
         async with self.opening:
             if self.plain is not None:
                 return
-            async with self.request(0, START * BLOCK - 1) as r:
-                r.raise_for_status()
-                total = re.match(r"bytes 0-\d+/(\d+)", r.headers.get("Content-Range", ""))
-                if r.status != 206 or not total:
-                    self.plain = True
-                    return
-                self.type = r.headers.get("Content-Type", self.type)
-                if r.history:
-                    self.direct = str(r.url)
-                data = await r.read()
-            self.size = int(total[1])
-            for i in range(0, len(data), BLOCK):
-                part = data[i:i + BLOCK]
-                if len(part) == self.length(i // BLOCK):
-                    self.store(i // BLOCK, part)
-            self.plain = False
+            for wait in (*self.RETRY, None):
+                if self.refused:
+                    raise Refused("The server refused the video")
+                async with self.request(0, START * BLOCK - 1) as r:
+                    if not self.refuses(r):
+                        return await self.begin(r)
+                    self.refused = wait is None or not (r.status in (403, 429) or r.status >= 500)
+                if not self.refused:
+                    await asyncio.sleep(wait)
+            raise Refused("The server refused the video")
+
+    async def begin(self, r):
+        """Keep the first part, and what the answer says about the whole."""
+        total = re.match(r"bytes 0-\d+/(\d+)", r.headers.get("Content-Range", ""))
+        if r.status != 206 or not total:
+            self.plain = True
+            return
+        self.type = r.headers.get("Content-Type", self.type)
+        if r.history:
+            self.direct = str(r.url)
+        data = await r.read()
+        self.size = int(total[1])
+        for i in range(0, len(data), BLOCK):
+            part = data[i:i + BLOCK]
+            if len(part) == self.length(i // BLOCK):
+                self.store(i // BLOCK, part)
+        self.plain = False
 
     def length(self, i):
         return min(BLOCK, self.size - i * BLOCK)
@@ -198,6 +239,7 @@ class Source:
         return min(1, max(self.at, i * BLOCK) / self.size)
 
     def close(self):
+        self.refused = False  # next time, ask again
         for job in self.jobs:
             job.cancel()
         for i in [i for i in self.blocks if i >= START]:  # the beginning is small, and needed to start again
@@ -332,7 +374,7 @@ async def relay(session, link, request):
     headers = {"Accept-Encoding": "identity"}
     if "Range" in request.headers:
         headers["Range"] = request.headers["Range"]
-    async with session.request(request.method, link, headers=headers, timeout=aiohttp.ClientTimeout(total=None, sock_connect=15)) as r:
+    async with fetch(session, link, aiohttp.ClientTimeout(total=None, sock_connect=15), request.method, headers) as r:
         keep = {h: r.headers[h] for h in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges") if h in r.headers}
         out = web.StreamResponse(status=r.status, headers=keep)
         await out.prepare(request)

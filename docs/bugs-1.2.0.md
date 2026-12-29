@@ -1,6 +1,6 @@
 # Bugs in 1.2.0, seen on a real Apple TV
 
-Found on 29 December 2026: the owner tested the published 1.2.0, and the code was read and run on the stand-in afterwards. **No code has been changed yet.** The owner decided that Claude Code on their laptop fixes this, as version 1.2.1. That one can also test the update (see the end).
+Found on 29 December 2026: the owner tested the published 1.2.0, and the code was read and run on the stand-in afterwards. **Fixed in 1.2.1, on the stand-in.** Not yet confirmed on a real Apple TV. That version can also test the update (see the end).
 
 How sure each cause is:
 
@@ -59,12 +59,12 @@ On the stand-in, with only that answer changed: switching audio pressed `menu` t
 
 **Fix**
 
-- [ ] `{}` never means that there is a video. From `idle`, only `play` or `playing` does. `{}` may still turn `playing` into `loading`.
-- [ ] After `ended`, a late `pause` or `{}` changes nothing. `_clear` must remember that it saw `ended`, instead of looking at the phase afterwards.
-- [ ] Press `menu` **once**, only for a video that was really seen. Then wait up to about 4 s for `ended`. If it doesn't come, open VLC again by its id rather than pressing more buttons.
-- [ ] Close the old video in one place, not in both `make_ready` and `_show`.
-- [ ] A video that was paused before the app connected can't be told from no video. Treat it as none: `openURL` replaces a paused one.
-- [ ] Stop always ends in "stopped" in the app, whatever VLC answers, and stays there until something is really played.
+- [x] `{}` never means that there is a video. From `idle`, only `play` or `playing` does. `{}` may still turn `playing` into `loading`.
+- [x] After `ended`, a late `pause` or `{}` changes nothing. `_clear` must remember that it saw `ended`, instead of looking at the phase afterwards.
+- [x] Press `menu` **once**, only for a video that was really seen. Then wait up to about 4 s for `ended`. If it doesn't come, open VLC again by its id rather than pressing more buttons.
+- [x] Close the old video in one place, not in both `make_ready` and `_show`.
+- [x] A video that was paused before the app connected can't be told from no video. Treat it as none: `openURL` replaces a paused one.
+- [x] Stop always ends in "stopped" in the app, whatever VLC answers, and stays there until something is really played.
 
 ## Bug 2: a refused video looks like "playing" and "Stopped on the TV"
 
@@ -80,19 +80,21 @@ On the stand-in, with only that answer changed: switching audio pressed `menu` t
 
 The new log line below tells them apart: if the same link is refused every time, it is one of the first two; if a second try works, it is the third.
 
+**Checked afterwards** in the real Stremio on Windows, with a made-up film on the PC: its own player introduces itself as `libmpv` and sends the link unchanged, apart from spaces. 1.2.1 does the same. Which of the three it was is still **open**: the log now says which server refused it, and how often.
+
 ### What the app does with it
 
 **Reproduced** with a link that answers 403. The app sends it to VLC anyway. VLC sends `play` as soon as it *starts opening* a link, before it has any picture. `Vlc.receive` takes that as playing, so the log says "playing after ...s". VLC then gives up and sends `ended`, and the app says "Stopped on the TV". Play in Stremio repeats all of it and ends on pause. Bug 1 then adds "VLC is playing something else".
 
 **Fix**
 
-- [ ] Send links exactly as they came: `yarl.URL(link, encoded=True)` in `media.Source.request` and `media.relay`, and follow redirects the same way (`requote_redirect_url=False` on the session, and keep the direct link encoded).
-- [ ] Send a normal player's `User-Agent`. Don't copy headers from Stremio without looking at what is in them.
-- [ ] Log, without the link: the status, whether it went wrong at the first server or after a redirect, and whether that server is this PC. With that, one more test shows which difference it was.
-- [ ] After a 403, try twice more, after about 1 and 3 seconds, one request at a time. Start `probe` after `warm` has its answer if the log shows that the third candidate is right.
-- [ ] `Source` remembers that a link was refused after those tries. Then nothing goes to VLC, and the window says "This stream doesn't work. Pick another one in Stremio." with **Try again**. (This is task 1 of the 1.3.0 proposal; it can't wait.)
-- [ ] "Playing" only counts after a `playing` answer whose time moves. `play` alone means loading.
-- [ ] `ended` within a few seconds after sending, without a picture, means "could not play", never "Stopped on the TV".
+- [x] Send links exactly as they came: `yarl.URL(link, encoded=True)` in `media.Source.request` and `media.relay`, and follow redirects the same way (`requote_redirect_url=False` on the session, and keep the direct link encoded).
+- [x] Send a normal player's `User-Agent`. Don't copy headers from Stremio without looking at what is in them.
+- [x] Log, without the link: the status, whether it went wrong at the first server or after a redirect, and whether that server is this PC. With that, one more test shows which difference it was.
+- [x] After a 403, try twice more, after about 1 and 3 seconds, one request at a time. **Not done yet:** start `probe` after `warm` has its answer, if the log shows that the third candidate is right.
+- [x] `Source` remembers that a link was refused after those tries. Then nothing goes to VLC, and the window says "This stream doesn't work. Pick another one in Stremio." with **Try again**. (This is task 1 of the 1.3.0 proposal; it can't wait.)
+- [x] "Playing" only counts after a `playing` answer whose time moves. `play` alone means loading.
+- [x] `ended` within a few seconds after sending, without a picture, means "could not play", never "Stopped on the TV".
 
 ## Bug 3: no pause after choosing "This PC"
 
@@ -100,19 +102,19 @@ The new log line below tells them apart: if the same link is refused every time,
 
 **Fix**
 
-- [ ] In `here()`, also tell the page: `emit('mpv-prop-change', { name: 'pause', data: false })`. Check the same for `paused-for-cache`, or a loading circle can stay.
-- [ ] `Follower.choose` first waits until the TV has closed its video, which takes seconds with bug 1, and only then hands over. Meanwhile `tell` already says "off", which pauses Stremio. Hand over to the PC first, then close the TV.
+- [x] In `here()`, also tell the page: `emit('mpv-prop-change', { name: 'pause', data: false })`. Check the same for `paused-for-cache`, or a loading circle can stay.
+- [x] `Follower.choose` first waits until the TV has closed its video, which takes seconds with bug 1, and only then hands over. Meanwhile `tell` already says "off", which pauses Stremio. Hand over to the PC first, then close the TV.
 
 ## Make the stand-in as strict as the real VLC
 
 Do this first, and see the tests fail:
 
-- [ ] `push` answers for as long as there has been a video since VLC opened, not only while one is open.
-- [ ] A link that answers with an error: `play`, half a second later `ended`, and no picture.
-- [ ] Closing can take 0 to 2 seconds (`stopPlayback` waits for the network) before `ended` comes.
-- [ ] `menu` without a video leaves VLC. It already notes "left VLC"; every test should check that this never happens.
-- [ ] A film server that answers 403, and one that checks that the link arrives unchanged.
-- [ ] `bridge.js`: after "This PC", the page knows that it isn't paused.
+- [x] `push` answers for as long as there has been a video since VLC opened, not only while one is open.
+- [x] A link that answers with an error: `play`, half a second later `ended`, and no picture.
+- [x] Closing can take 0 to 2 seconds (`stopPlayback` waits for the network) before `ended` comes.
+- [x] `menu` without a video leaves VLC. It already notes "left VLC"; every test should check that this never happens.
+- [x] A film server that answers 403, and one that checks that the link arrives unchanged.
+- [x] `bridge.js`: after "This PC", the page knows that it isn't paused.
 
 How to make both bugs happen in `tests/fake_vlc.py`, as it was done for this report:
 

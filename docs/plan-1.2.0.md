@@ -80,7 +80,7 @@ Files: `player.py`, `vlc.py`, `manager.py`, `main.py`, `follow.py`, `bridge.js`.
 - [x] When the app closes: close the video, then press `home`, but only if VLC still answers. Otherwise someone is using another app. Stremio goes back to the laptop, paused. When the app restarts for an update, close the video but leave VLC open.
 - [x] If only Stremio closes: close the video, VLC stays open.
 - [x] At play: if VLC is connected and answers `GET /`, send the video right away. Ask the TV to open VLC at the same time, for when it is in the background. Wait for that only if VLC doesn't answer or the TV sleeps.
-- [x] Closing a video: press `menu`, wait for `ended` or for silence. Still a video after about 1.2 s: press once more. Only then use the websocket's `ended`.
+- [x] Closing a video: press `menu`, wait for `ended` or for silence. Still a video after about 1.2 s: press once more. Only then use the websocket's `ended`. **This was a mistake, and 1.2.1 changed it:** the second press left VLC. See [bugs-1.2.0.md](bugs-1.2.0.md).
 - [x] Waiting after closing: `Vlc.CLOSING` is a fixed 1.5 s. VLC sends `ended` when its player starts to disappear, so what is left is only the animation. Too short means sound without a picture, and how short is safe can only be found on a real Apple TV. **So keep 1.5 s**, and look for speed elsewhere.
 - [x] VLC quits within a few seconds after a command from the app: say "Opening VLC again…" and go on at the same spot. Now it goes on about 6 seconds too far, because `Vlc.position` keeps counting while VLC is gone, and the cast menu doesn't open VLC again at all. The second time within a minute: stop and say "VLC keeps closing".
 - [x] A video of this app that is still in VLC from before (after a crash, or when the laptop slept): remember in the settings that a video was sent, and close it at the next start. Never close a video that came from somewhere else.
@@ -189,6 +189,7 @@ Files: `window.html`, `update.py`, `manager.py`, tests.
 ## Facts that are easy to lose
 
 - VLC's Remote Playback only listens while VLC is open and in front. Its port can differ per TV; Bonjour (`_http._tcp`) gives the right one.
+- VLC answers `{}` for as long as it is open once it has had a video, also in its own menu. It says `play` before it knows whether a link works.
 - VLC reports no volume, and no choice of subtitles or audio made with the remote.
 - VLC pauses by itself when tvOS shows a question, when the home screen appears, and when something interrupts the sound.
 - The length of a video arrives a moment after it starts.

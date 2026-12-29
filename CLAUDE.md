@@ -2,7 +2,7 @@
 
 A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is the plan for the next version. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected.
+**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is the plan for the next version. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) says what went wrong on a real Apple TV, and why the tests didn't see it.
 
 ## Rules from the owner
 
@@ -66,8 +66,10 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - VLC 3.7.4 **crashes** when its websocket gets `ended` during a video. Close a video with the remote's `menu` button and use `ended` only as a last resort.
 - Sending `seekTo` before VLC knows the length ends the video or crashes VLC.
 - Sending `openURL` while VLC is still closing its player gives sound without a picture.
-- VLC answers `playing` with nothing at all when it has no video, and with `{}` when it is paused or loading.
-- Pressing `menu` once too often leaves VLC. Only press it while VLC is known to have a video.
+- VLC answers `playing` with nothing at all until its first video. After that it answers `{}` for as long as it is open: paused, loading, and also **without a video, in its own menu**. So `{}` never means that there is a video.
+- VLC says `play` when it starts to open a link, also when the link doesn't work. Only a time that moves means that there is a picture.
+- Pressing `menu` once too often leaves VLC. Press it once, only for a video that was seen, and wait for `ended`.
+- aiohttp rewrites links (`%28` becomes `(`) and calls itself Python. Servers can refuse that with a 403. Ask for the links of add-ons with `media.fetch`, and make sessions with `media.new_session`.
 - Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. A change there can only be checked in the real Stremio, so keep those small and tell the owner that it is unchecked.
 - PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.
 

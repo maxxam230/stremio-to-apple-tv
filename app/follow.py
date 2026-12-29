@@ -19,6 +19,7 @@ import aiohttp
 import psutil
 
 import base
+from media import Refused
 from player import Video
 
 SERVER = "http://127.0.0.1:11470"
@@ -141,19 +142,21 @@ class Follower:
         before, came = self.player, self.target
         self.config["target"] = id
         base.save_config()
+        if id == "pc" and self.session and before:
+            self.clear()
+            try:  # Stremio first, because closing the video on the TV can take seconds
+                await self.js("window.__tv && window.__tv.state({on: false, here: true})")
+            finally:
+                await before.halt()
+            return
         if self.on and not self.session and came == "pc" and id != "pc":
             await self.js("window.__tv && window.__tv.state({on: true, id: null, move: true})")
             return
         if self.session and before:
-            at, self.moving = before.place(), id != "pc"
+            at, self.moving = before.place(), True
             await before.halt()
-            player = self.target_player()
-            if player:  # go on there
-                self.player = player
-                self.show(at)
-            else:
-                self.clear()
-                await self.js("window.__tv && window.__tv.state({on: false, here: true})")
+            self.player = self.target_player()
+            self.show(at)  # go on there
         else:
             player = self.target_player()
             if player:
@@ -451,9 +454,9 @@ class Follower:
     async def warm(self, player, video):
         """Find out where the link leads while Stremio is still choosing."""
         try:
-            await player.load_ahead(video).open()
-        except Exception as e:
-            log("the video can't be loaded yet:", e or type(e).__name__)
+            await player.ask(video)
+        except Refused:
+            pass  # the player finds out too, and says so
 
     def choices(self):
         """The subtitles and audio tracks that can be picked in the window."""

@@ -1,5 +1,13 @@
 # Changes
 
+## 1.2.1
+
+- Switching the audio track, the next episode and stopping no longer close VLC by accident.
+- The app no longer says "Paused" or "VLC is playing something else" when VLC has no video, and Stop really stops.
+- Some streams that play in Stremio were refused when this app asked for them. The app now asks in the same way as Stremio.
+- If a stream still doesn't work, the app says so within seconds, instead of "Playing" and then "Stopped on the TV".
+- After choosing "This PC", the video goes on there right away, and the pause button in Stremio works again.
+
 ## 1.2.0
 
 - VLC opens when you open the app and closes when you close it. In between it stays open: when you skip, switch the audio track, or go to the next episode.

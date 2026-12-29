@@ -1,6 +1,6 @@
 # How the app works
 
-This describes the code of version 1.2.0. Update it in the same commit as the code.
+This describes the code of version 1.2.1. Update it in the same commit as the code.
 
 ## In one picture
 
@@ -24,7 +24,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 1. `Follower.launch` starts Stremio with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<random>`. The port is saved, so a Stremio that is still open can be found again.
 2. `Follower.run` finds the page through `/json/list`, connects to it, and injects `bridge.js`. The bridge takes the place of `chrome.webview`.
 3. Stremio's web page sends `loadfile` for its PC player (mpv). The bridge keeps it from the PC and sends `{type: "load", url, start}` to the app. It answers Stremio with fake mpv events, so Stremio believes that its own player is running.
-4. `Follower.load` lets the TV get ready (`Player.make_ready`), asks Stremio's server for the audio tracks (`probe`), resolves the link (`warm`), and waits up to 3.2 s for Stremio to choose subtitles and audio.
+4. `Follower.load` lets the TV get ready (`Player.make_ready`), asks Stremio's server for the audio tracks (`probe`), asks for the link (`warm`), and waits up to 3.2 s for Stremio to choose subtitles and audio.
 5. `Follower.show` calls `Player.open`, which runs `Player._show`: subtitles, VLC, close the old video, pick the audio track, send the link, wait until it plays, move to the start position.
 6. VLC loads `http://<this PC>:<port>/share/<token>/video.mkv`. `server.share` finds the token and `media.Source.send` streams it.
 7. `Vlc.receive` follows what VLC says. `Follower.tell` passes it on to Stremio every half second, or at once when `poke` is set.
@@ -59,13 +59,14 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 - `Vlc.phase`: `idle`, `opening`, `loading`, `playing`, `paused` or `closing`. Only `Vlc.turn` changes it. `Vlc.why` says how the last video ended: `ended`, `tv`, `quit` or `app`.
 - `Player.state()`: `loading`, `playing`, `paused` or `stopped`. It is worked out from `Vlc.phase` and from whether a video is being prepared, and never set.
 - `Session.stage`: `choosing`, `loading`, `playing` or `over`, for the video that Stremio plays.
+- `Vlc.receive` only believes in a video after `play` or `playing`, and in a picture once the time in the answers moves (`Vlc.started`). A video that ends before that has `why` `failed`.
 - Every new video and every stop gets a new `Player.generation`. Work for an older one ends at the next `Player.check`, which raises `Replaced`.
 
 Every command goes through `Controls.do`. It gives it to the `Follower` when the video comes from Stremio, and otherwise to the `Player`. Both have `play`, `pause`, `skip`, `go`, `halt` and `reload`.
 
 ## How long VLC stays open
 
-`Manager.warm_up` opens VLC when the app opens, and `Manager.release` closes it with `home` when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.close_video` closes a video with `menu` and makes sure that VLC is still there. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
+`Manager.warm_up` opens VLC when the app opens, and `Manager.release` closes it with `home` when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.make_room` opens VLC and closes the last video, and is the only place that does so before a new one. `Vlc.clear` presses `menu` once and waits up to 4 seconds for `ended`. If that doesn't come, `Player.close_video` opens VLC again instead of pressing more. The websocket's `ended` is only used when VLC certainly still plays. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
 
 ## The laptop wins
 
@@ -79,13 +80,15 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 **Skipping.** `Player.skip` adds to the latest position. `Vlc.seek` sends the first press at once; `gather` turns quick presses after it into one jump. Until VLC knows the length, `wait_for_length` holds a skip back.
 
-**Loading ahead.** `Source` reads blocks of 256 KB, 64 MB ahead, remembers 192 MB, and always keeps the first 1 MB. It remembers where the link leads, so a skip doesn't ask the add-on again.
+**Loading ahead.** `Source` reads blocks of 256 KB, 64 MB ahead, remembers 192 MB, and always keeps the first 1 MB. It remembers where the link leads, so a skip doesn't ask the add-on again. `media.fetch` sends a link exactly as it came, and introduces itself like Stremio's own player.
+
+**A video that is refused.** `Source.open` asks again after 1 and 3 seconds, and then raises `Refused`. `Player.ask` does this before anything goes to VLC, so the window can say that the stream doesn't work. The log says which server refused it, without the link.
 
 **Audio tracks.** VLC can't be told which track to play. So `Source.only_audio` changes a few bytes in the header while sending: other tracks in an .mkv get another track type, and in an .mp4 `trak` becomes `free`. Nothing moves, so skipping keeps working. Other files go through Stremio's own converter (`converted_link`), where each skip opens the video again (`burned`).
 
 **Subtitles from add-ons.** Only a `vlc-x-callback://` link can carry them. The Apple TV may ask "Open in VLC?", which `Player.confirm` answers with one press of select. If a TV keeps refusing (`link_failures`), Stremio's converter draws them into the picture. `Player.subtitles` makes them UTF-8 and applies the delay. Subtitles inside the file are for the TV remote.
 
-**Several Apple TVs.** `config["target"]` is the chosen one, or `"pc"`. `Follower.choose` moves a playing video, at the same spot.
+**Several Apple TVs.** `config["target"]` is the chosen one, or `"pc"`. `Follower.choose` moves a playing video, at the same spot. With "This PC", Stremio goes on first, and then the TV closes its video.
 
 **Phone remote.** `Phones.invite` makes a QR code with a code that works once, for 10 minutes. The phone trades it for its own key; the PC only stores a fingerprint. Only the PC's own subnets get in, and the Host header is checked. `Phones.status` leaves out links and the log, and `Phones.command` only lets `CONTROLS` through.
 
@@ -97,7 +100,7 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 ## The tests
 
-`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, `tests/test_playing.py` plays from start to end. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, `tests/test_playing.py` plays from start to end. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
 
 ## The settings file
 

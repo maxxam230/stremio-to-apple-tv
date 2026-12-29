@@ -70,7 +70,7 @@ class Player:
         self.stopping = None
         self.started = 0.0
         self.fetched = False  # whether the Apple TV has asked this PC for something from the last link
-        self.trouble, self.detail = "", ""  # what is wrong: unreachable, remote-off, reopening, keeps-closing, confirm or failed
+        self.trouble, self.detail = "", ""  # what is wrong: unreachable, remote-off, reopening, keeps-closing, confirm, refused or failed
 
     def log(self, *parts):
         log(f"{self.name}:", *parts)
@@ -109,6 +109,15 @@ class Player:
         except Exception:
             source.patches = {}  # then VLC chooses
 
+    async def ask(self, video):
+        """A video that the server refuses must not go to VLC, which would close it again without saying why."""
+        try:
+            await asyncio.wait_for(self.load_ahead(video).open(), 12)
+        except media.Refused:
+            raise
+        except Exception as e:  # a slow server may still answer when VLC asks
+            self.log("the video can't be loaded yet:", without_links(e) or type(e).__name__)
+
     def forget(self):
         """Give the memory with the loaded part back."""
         if self.source:
@@ -129,7 +138,7 @@ class Player:
 
     async def subtitles(self, url, delay_ms):
         """Fetch subtitles, turn them into UTF-8, apply Stremio's delay and serve them from here."""
-        async with self.session.get(url, timeout=aiohttp.ClientTimeout(total=8)) as r:
+        async with media.fetch(self.session, url, timeout=aiohttp.ClientTimeout(total=8)) as r:
             r.raise_for_status()
             raw = b""
             async for part in r.content.iter_chunked(65536):
@@ -202,8 +211,9 @@ class Player:
             if generation == self.generation:
                 self.preparing, self.shown = -1, None
                 self.log("could not play:", e or type(e).__name__)
-                kind = {Unreachable: "unreachable", RemoteOff: "remote-off", KeepsClosing: "keeps-closing"}.get(type(e), "failed")
+                kind = {Unreachable: "unreachable", RemoteOff: "remote-off", KeepsClosing: "keeps-closing", media.Refused: "refused"}.get(type(e), "failed")
                 self.say(kind, e or type(e).__name__)
+                self.forget()
 
     async def _show(self, generation, wanted, start):
         began = time.monotonic()
@@ -234,6 +244,8 @@ class Player:
         self.check(generation)
         if not following and not self.remote.paired:
             raise RemoteOff("VLC is not open, or its Remote Playback is off")
+        await self.ask(video)
+        self.check(generation)
         self.vlc.mark(self.goal)
 
         convert_audio = False

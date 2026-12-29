@@ -25,6 +25,7 @@ class Messages(unittest.TestCase):
             (dict(trouble="remote-off"), "Switch on Remote Playback in VLC", ""),
             (dict(trouble="reopening", state="loading"), "Opening VLC again…", ""),
             (dict(trouble="keeps-closing"), "VLC keeps closing", "Try again"),
+            (dict(trouble="refused"), "This stream doesn’t work", "Try again"),
             (dict(trouble="failed", detail="too big"), "The video could not play", "Try again"),
             (dict(trouble="confirm", state="loading"), "Does TV ask to open VLC?", ""),
             (dict(why="tv"), "Stopped on the TV", "Continue"),

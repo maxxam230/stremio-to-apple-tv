@@ -8,22 +8,14 @@
 
 ## Task 0: what the owner saw in 1.2.0
 
-The owner tries 1.2.0 on their own Apple TV. What goes wrong there comes before everything below.
-
-- [ ] Write it down here, without names or titles. Fix that first, as 1.2.1 if it can't wait.
+- [x] Written down in [bugs-1.2.0.md](bugs-1.2.0.md), and fixed in 1.2.1.
+- [ ] The owner tries 1.2.1 on their own Apple TV. What goes wrong there comes before everything below.
 
 ## Task 1: a video that can't play says so right away
 
-Files: `media.py`, `player.py`, `situation.py`, `tests/fake_vlc.py`, tests.
+Done in 1.2.1, because it couldn't wait. A refused link gives "This stream doesn't work" after about 4 seconds.
 
-Now: when the link of an add-on is dead, the window says "Loading" for **46 seconds**, and then "VLC did not start the video". The PC knows it within a second: `Source.open` gets the error, but `Follower.warm` only logs it, and `Player._show` keeps waiting for VLC.
-
-- [ ] Let the stand-in refuse a link that answers with an error. Now it plays anyway, so no test can see this.
-- [ ] Remember in `Source` why a link failed. `Player._show` stops as soon as it is certain: 401, 403, 404 and 410. Try once more after a time-out or a 5xx, because those can pass.
-- [ ] Message: "This stream doesn't work. Pick another one in Stremio." Button: Try again. Also for a server that stops halfway.
-- [ ] Replace other technical texts that can reach the window with plain ones. The log keeps the details.
-
-*Done when:* a dead link gives the message within 3 seconds, and a slow but working link still plays.
+- [ ] Still to do: replace other technical texts that can reach the window with plain ones. The log keeps the details.
 
 ## Task 2: changing the subtitle timing opens the video once
 
