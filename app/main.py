@@ -41,7 +41,7 @@ async def serve(ready):
         vlc_watch = await watch_for_vlc()
         keep = [joining, vlc_watch, asyncio.create_task(manager.phones.announce(vlc_watch[0])), asyncio.create_task(watch_stremio(manager, ssdp)), asyncio.create_task(manager.follower.run()), asyncio.create_task(manager.keep_ready()), asyncio.create_task(manager.look_for_update())]
         if sys.platform == "win32":
-            StremioKeys(manager.players, asyncio.get_running_loop()).start()
+            StremioKeys(manager, asyncio.get_running_loop()).start()
 
         async def warm_up():
             await manager.refresh_addresses()

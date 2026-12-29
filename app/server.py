@@ -46,13 +46,6 @@ def make_app(manager):
                 return p
         raise web.HTTPNotFound()
 
-    def active():
-        """The Apple TV that the controls work on: the one Stremio plays on, or else one that plays."""
-        follower = manager.follower
-        if follower.session and follower.player:
-            return follower.player
-        return max(players, key=lambda p: (p.vlc.status() not in ("off", "idle"), p.is_active(), p.started), default=None)
-
     async def describe(request):
         player, name = player_of(request), request.match_info["name"]
         if name == "device":
@@ -78,7 +71,7 @@ def make_app(manager):
             m = re.search(rf"<{n}(?:\s[^>]*)?>(.*?)</{n}>", text, re.S)
             args[n] = unescape(m[1]) if m else ""
         try:
-            values = await act(player, action[1], args)
+            values = await act(manager.controls, player, action[1], args)
         except Exception as e:
             log(f"{action[1]}:", e or type(e).__name__)
             return fault(501, str(e))
@@ -105,33 +98,14 @@ def make_app(manager):
         return web.FileResponse(resource("window.html"), headers=phone.HEADERS)
 
     async def controls_do(request):
-        body, player = await request.json(), active()
+        body = await request.json()
         if "key" in request.match_info:
             body = manager.phones.command(body)
-        if body.get("tv"):
-            player = next((p for p in players if p.tv["id"] == body["tv"]), None)
+        player = next((p for p in players if p.tv["id"] == body["tv"]), None) if body.get("tv") else manager.controls.player()
         if player is None:
             raise web.HTTPConflict()
-        follower, do = manager.follower, body.get("do")
         try:
-            if do == "pause":
-                await player.pause()
-            elif do == "play":
-                await (follower.play() if follower.session and follower.player is player else player.resume())
-            elif do == "skip":
-                await player.skip(float(body["by"]))
-            elif do in ("volume_up", "volume_down"):
-                await player.volume(do)
-            elif do == "seek":
-                await player.go(float(body["to"]))
-            elif do == "stop":
-                await player.halt()
-            elif do == "reload":
-                await player.reload()
-            elif do == "next":
-                await follower.next()
-            elif do in ("subs", "delay", "audio"):
-                await follower.pick(do, body.get("value"))
+            await manager.controls.do(body.get("do"), next((body[k] for k in ("by", "to", "value") if k in body), None), player)
         except Exception as e:
             log("Controls:", e or type(e).__name__)
             return web.json_response({"error": without_links(e)}, status=502)

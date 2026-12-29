@@ -161,7 +161,7 @@ class FakeVlc:
 
 class FakeRemote:
     """In place of appletv.Remote."""
-    host, paired, atv = HERE, True, None
+    host, paired, atv, PATIENCE = HERE, True, None, 4
 
     def __init__(self, vlc):
         self.vlc = vlc

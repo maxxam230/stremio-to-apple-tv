@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import ipaddress
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path

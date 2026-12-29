@@ -14,20 +14,14 @@ class StremioKeys(threading.Thread):
     Stremio is the active window. Nothing else that is typed reaches this program.
     """
     KEYS = {1: 0x20, 2: 0x25, 3: 0x27, 4: 0x26, 5: 0x28}  # space, left, right, up, down
+    COMMANDS = {1: ("toggle",), 2: ("skip", -30000), 3: ("skip", 30000), 4: ("volume_up",), 5: ("volume_down",)}
 
-    def __init__(self, players, loop):
+    def __init__(self, manager, loop):
         super().__init__(daemon=True)
-        self.players, self.loop = players, loop
+        self.manager, self.loop = manager, loop
 
     def press(self, key):
-        player = max(self.players, key=lambda p: (p.is_active(), p.started), default=None)
-        if player is None:
-            return
-        if key in (4, 5):
-            action = player.volume("volume_up" if key == 4 else "volume_down")
-        else:
-            action = player.toggle() if key == 1 else player.skip(-30000 if key == 2 else 30000)
-        future = asyncio.run_coroutine_threadsafe(action, self.loop)
+        future = asyncio.run_coroutine_threadsafe(self.manager.controls.do(*self.COMMANDS[key]), self.loop)
         future.add_done_callback(lambda f: f.exception() and log("Keys:", f.exception()))
 
     def run(self):
@@ -58,7 +52,7 @@ class StremioKeys(threading.Thread):
 
         held, msg = [], wintypes.MSG()
         while True:
-            wanted = not Follower.current.on and any(p.is_active() for p in list(self.players)) and stremio_is_active()
+            wanted = not Follower.current.on and any(p.is_active() for p in list(self.manager.players)) and stremio_is_active()
             if wanted and not held:
                 held = [k for k, code in self.KEYS.items() if user32.RegisterHotKey(None, k, 0, code)]
             elif held and not wanted:

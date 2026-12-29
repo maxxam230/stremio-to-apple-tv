@@ -3,6 +3,11 @@ from stage import Stage, until  # first: it locks the network and the settings f
 import asyncio
 import unittest
 
+import appletv
+import dlna
+import player
+from pyatv.const import PowerState
+
 
 class OnStage(unittest.IsolatedAsyncioTestCase):
     async def set(self, **vlc):
@@ -135,10 +140,41 @@ class FromStremio(OnStage):
         self.assertEqual(s.vlc.count("crash"), 1)
 
 
+    async def test_pause_from_the_window_while_loading(self):
+        s = await self.set()
+        s.link_stremio()
+        s.play_in_stremio()
+        await asyncio.sleep(0.3)
+        await s.press("pause")
+        await until(lambda: s.vlc.count("open"))
+        await s.shows("paused")
+        await until(lambda: s.vlc.url and not s.vlc.playing)
+        self.assertTrue(s.said["paused"])
+
+    async def test_stop_from_the_window_while_loading(self):
+        s = await self.set()
+        s.link_stremio()
+        s.play_in_stremio()
+        await asyncio.sleep(0.3)
+        await s.press("stop")
+        await asyncio.sleep(3)
+        self.assertEqual(s.vlc.count("open"), 0)
+        self.assertEqual(s.now["state"], "stopped")
+        self.assertTrue(s.said["paused"])
+
+    async def test_skip_from_the_window_while_loading(self):
+        s = await self.set()
+        s.link_stremio()
+        s.play_in_stremio(start=60_000)
+        await asyncio.sleep(0.3)
+        await s.press("skip", by=30_000)
+        await s.plays(90_000)
+
+
 class FromTheWindow(OnStage):
     async def playing(self, start=0):
         s = await self.set()
-        s.player.open(s.film(), start=start)
+        s.player.open(player.Video(s.film()), start)
         await s.plays(start)
         return s
 
@@ -162,6 +198,138 @@ class FromTheWindow(OnStage):
         await s.press("reload")
         await until(lambda: s.vlc.count("open") == 2)
         await s.plays(62_000)
+
+
+class CastMenu(OnStage):
+    """Stremio's cast button, the backup."""
+
+    async def act(self, action, **values):
+        return await dlna.act(self.stage.manager.controls, self.stage.player, action, values)
+
+    async def state(self):
+        return (await self.act("GetTransportInfo"))[0]
+
+    async def test_cast(self):
+        s = await self.set()
+        self.assertEqual(await self.state(), "NO_MEDIA_PRESENT")
+        await self.act("SetAVTransportURI", CurrentURI=s.film(), CurrentURIMetaData="")
+        self.assertEqual(await self.state(), "STOPPED")
+        await self.act("Play")
+        self.assertEqual(await self.state(), "TRANSITIONING")
+        await s.plays()
+        self.assertEqual(await self.state(), "PLAYING")
+        await s.knows_length()
+        await self.act("Seek", Target="00:01:40")
+        await s.plays(100_000)
+        await self.act("Pause")
+        self.assertEqual(await self.state(), "PAUSED_PLAYBACK")
+        await self.act("Play")
+        await s.plays(100_000)
+        self.assertEqual(s.vlc.count("open"), 1)
+        await self.act("Stop")
+        self.assertEqual(await self.state(), "STOPPED")
+        await until(lambda: s.vlc.url is None)
+
+    async def test_another_video_after_a_pause(self):
+        s = await self.set()
+        for film in ("one", "two"):
+            await self.act("SetAVTransportURI", CurrentURI=s.film(film), CurrentURIMetaData="")
+            await self.act("Play")
+            await until(lambda: s.vlc.count("open") == (1 if film == "one" else 2))
+            await s.plays()
+            await self.act("Pause")
+            await until(lambda: not s.vlc.playing)
+
+
+class Phase(OnStage):
+    async def asyncSetUp(self):
+        self.vlc = (await self.set()).player.vlc
+        self.seen = []
+        self.vlc.on_change = lambda: self.seen.append(self.vlc.phase)
+
+    def hear(self, *messages):
+        for m in messages:
+            self.vlc.receive(m)
+
+    async def test_the_usual_way(self):
+        self.vlc.turn("opening")
+        self.hear({}, {"type": "play", "currentTime": 0}, {}, {"type": "playing", "currentTime": 5}, {"type": "pause", "currentTime": 9}, {}, {"type": "ended"})
+        self.assertEqual(self.seen, ["opening", "playing", "loading", "playing", "paused", "idle"])
+
+    async def test_only_the_end_counts_while_closing(self):
+        self.hear({"type": "play", "currentTime": 0})
+        self.vlc.turn("closing")
+        self.hear({"type": "playing", "currentTime": 5}, {"type": "pause", "currentTime": 5}, {})
+        self.assertEqual(self.vlc.phase, "closing")
+        self.assertFalse(self.vlc.has_video)
+        self.hear({"type": "ended"})
+        self.assertEqual((self.vlc.phase, self.vlc.why), ("idle", "app"))
+
+    async def test_why_it_ended(self):
+        media = {"duration": 100_000}
+        self.hear({"type": "playing", "currentTime": 40_000, "media": media}, {"type": "ended"})
+        self.assertEqual(self.vlc.why, "tv")
+        self.hear({"type": "playing", "currentTime": 95_000, "media": media}, {"type": "ended"})
+        self.assertEqual(self.vlc.why, "ended")
+        self.hear({"type": "playing", "currentTime": 95_000, "media": media})
+        self.vlc.closed()
+        self.assertEqual(self.vlc.why, "quit")
+
+
+class Buttons(unittest.IsolatedAsyncioTestCase):
+    """The connection with the Apple TV, with a stand-in for pyatv."""
+
+    def remote(self, *results, power=PowerState.On):
+        remote, self.pressed, self.connects = appletv.Remote({"name": "TV", "credentials": "x"}), [], 0
+        results = list(results)
+
+        class Atv:
+            async def button(self, name):
+                case.pressed.append(name)
+                result = results.pop(0) if results else None
+                if result == "hangs":
+                    await asyncio.sleep(60)
+                if result:
+                    raise result
+
+            def close(self):
+                pass
+
+            def __getattr__(self, name):
+                if name in ("remote_control", "apps", "power"):
+                    return self
+                if name == "power_state":
+                    return power
+                return lambda *_: self.button(name)
+        case = self
+
+        async def connect():
+            self.connects += 1
+            remote.atv = remote.atv or Atv()
+            return remote.atv
+        remote.connect = connect
+        return remote
+
+    async def test_once_more_after_a_stale_connection(self):
+        await self.remote(ConnectionError()).press("play")
+        self.assertEqual(self.pressed, ["play", "play"])
+
+    async def test_menu_only_once(self):
+        with self.assertRaises(appletv.Unreachable):
+            await self.remote(ConnectionError()).press("menu")
+        self.assertEqual(self.pressed, ["menu"])
+
+    async def test_no_answer(self):
+        remote = self.remote("hangs", "hangs")
+        remote.PATIENCE = 0.1
+        with self.assertRaises(appletv.Unreachable):
+            await remote.press("home")
+        self.assertEqual(self.pressed, ["home", "home"])
+        self.assertIsNone(remote.atv)
+
+    async def test_wakes_it_before_opening_vlc(self):
+        await self.remote(power=PowerState.Off).open("vlc")
+        self.assertEqual(self.pressed, ["turn_on", "launch_app"])
 
 
 if __name__ == "__main__":

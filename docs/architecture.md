@@ -1,6 +1,6 @@
 # How the app works
 
-This describes the code as it is on `main`: version 1.1.1, split into parts. Update it in the same commit as the code.
+This describes the code as it is on this branch. Update it in the same commit as the code.
 
 ## In one picture
 
@@ -37,11 +37,12 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `base.py` | Settings, log, addresses | `CONFIG`, `save_config`, `log`, `without_links`, `networks`, `address_for` |
 | `manager.py` | Owns the Apple TVs, the follower, phones and updates; builds the status that the window draws | `Manager.status`, `scan`, `pair`, `code`, `update` |
 | `server.py` | All HTTP routes and who may use them | `make_app`, `guard`, `controls_do`, `manage`, `window_open`, `share` |
-| `follow.py` | Follows Stremio | `Follower`: `launch`, `run`, `set_up`, `tell`, `hear`, `load`, `show` |
+| `controls.py` | The one way to give a command, wherever it comes from | `Controls`: `player`, `do` |
+| `follow.py` | Follows Stremio | `Session`; `Follower`: `launch`, `run`, `set_up`, `tell`, `hear`, `load`, `show` |
 | `bridge.js` | Runs inside Stremio's page | `begin`, `take`, `tv.state`, `tv.info`, `tv.pick`, `tv.next` |
-| `player.py` | One Apple TV as a player | `Player`: `open`, `_show`, `prepare`, `close_video`, `go`, `halt`, `reload` |
-| `vlc.py` | VLC's websocket | `Vlc`: `connect`, `receive`, `watch`, `clear`, `seek`, `gather` |
-| `appletv.py` | Apple's Companion protocol through pyatv | `Remote`: `connect`, `open`, `press` |
+| `player.py` | One Apple TV as a player | `Video`; `Player`: `open`, `_show`, `prepare`, `close_video`, `state` |
+| `vlc.py` | VLC's websocket | `Vlc`: `turn`, `connect`, `receive`, `watch`, `clear`, `seek`, `gather` |
+| `appletv.py` | Apple's Companion protocol through pyatv | `Remote`: `connect`, `use`, `open`, `press`; `Unreachable` |
 | `media.py` | Sends the video, loads ahead, hides audio tracks | `Source`, `mkv_audio`, `mp4_audio`, `relay` |
 | `dlna.py` | Backup: shows up in Stremio's own cast menu | `Ssdp`, `act`, `watch_stremio` |
 | `keys.py` | Windows hotkeys while Stremio is in front during a cast (backup route only) | `StremioKeys` |
@@ -51,6 +52,15 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `version.py` | `VERSION` and `REPO` | |
 
 `base.PORT` and `base.CONFIG` change after import, so always write `base.PORT`, never `from base import PORT`.
+
+## One state per part
+
+- `Vlc.phase`: `idle`, `opening`, `loading`, `playing`, `paused` or `closing`. Only `Vlc.turn` changes it. `Vlc.why` says how the last video ended: `ended`, `tv`, `quit` or `app`.
+- `Player.state()`: `loading`, `playing`, `paused` or `stopped`. It is worked out from `Vlc.phase` and from whether a video is being prepared, and never set.
+- `Session.stage`: `choosing`, `loading`, `playing` or `over`, for the video that Stremio plays.
+- Every new video and every stop gets a new `Player.generation`. Work for an older one ends at the next `Player.check`, which raises `Replaced`.
+
+Every command goes through `Controls.do`. It gives it to the `Follower` when the video comes from Stremio, and otherwise to the `Player`. Both have `play`, `pause`, `skip`, `go`, `halt` and `reload`.
 
 ## Features, and where they are
 
@@ -74,7 +84,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 
 ## The tests
 
-`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, `tests/test_playing.py` plays from start to end. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time.
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, `tests/test_playing.py` plays from start to end. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
 
 ## The settings file
 

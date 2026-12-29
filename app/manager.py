@@ -14,6 +14,7 @@ import base
 import phone
 import update
 from base import RECENT, log
+from controls import Controls
 from follow import Follower
 from player import Player
 from version import VERSION
@@ -51,6 +52,7 @@ class Manager:
         self.found = {}  # identifier -> device, from the last search
         self.pairing = None  # (device, handler, session) while waiting for the code
         self.follower = Follower(self)
+        self.controls = Controls(self)
         self.phones = phone.Phones(self)
         self.watchers = {}
         self.newer, self.updating = None, None  # a newer version, and how much of it is downloaded (0 to 1)
@@ -62,7 +64,7 @@ class Manager:
         self.watchers[player] = asyncio.create_task(player.vlc.watch())
 
     def is_playing(self):
-        return self.follower.session is not None or any(p.vlc.status() not in ("off", "idle") or p.state == "TRANSITIONING" for p in self.players)
+        return self.follower.session is not None or any(p.state() != "stopped" for p in self.players)
 
     async def look_for_update(self):
         try:
@@ -125,14 +127,13 @@ class Manager:
         added = {p.tv["identifier"] for p in self.players}
         follower = self.follower
         playing = follower.player if follower.session else None
-        busy = [p for p in self.players if (p.vlc.status() not in ("off", "idle") and not p.stopping) or p.state == "TRANSITIONING"]
+        busy = [p for p in self.players if p.state() != "stopped"]
         if playing is None or (playing not in busy and busy):
             playing = max(busy, key=lambda p: p.started, default=playing)
         now = None
         if playing:
-            state = "loading" if playing.state == "TRANSITIONING" else playing.vlc.status()
             ours = follower.session is not None and follower.player is playing
-            now = {"tv": playing.tv["id"], "name": playing.name, "state": "stopped" if state in ("off", "idle") else state, "time": int(playing.place()), "duration": int(playing.length()),
+            now = {"tv": playing.tv["id"], "name": playing.name, "state": playing.state(), "time": int(playing.place()), "duration": int(playing.length()),
                    "volume": playing.remote.paired, "ours": ours, "info": follower.info if ours else {"name": playing.vlc.title}, "reload": bool(playing.wanted),
                    "activity": playing.activity[0] if time.monotonic() - playing.activity[1] < 8 else "",
                    "loaded": round(playing.source.loaded(), 2) if playing.source and playing.wanted and not playing.burned else 0,

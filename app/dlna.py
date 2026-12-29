@@ -38,25 +38,32 @@ ACTIONS = {
 XML = '<?xml version="1.0" encoding="utf-8"?>'
 
 
-async def act(player, action, a):
+def transport(player):
+    """The state in the words of the cast menu. A video from somewhere else doesn't count."""
+    if player.is_active() or player.is_preparing:
+        return {"loading": "TRANSITIONING", "playing": "PLAYING", "paused": "PAUSED_PLAYBACK"}[player.state()]
+    return "STOPPED" if player.uri else "NO_MEDIA_PRESENT"
+
+
+async def act(controls, player, action, a):
     vlc = player.vlc
     if action == "SetAVTransportURI":
         player.load(a["CurrentURI"], a["CurrentURIMetaData"])
     elif action == "Play":
         if Follower.current and Follower.current.on:
             raise RuntimeError("Already playing on the TV, no need to cast")
-        await player.play()
+        await player.cast()
     elif action == "Pause":
-        await player.pause()
+        await controls.do("pause", player=player)
     elif action == "Stop":
         player.stop()
     elif action == "Seek":
         m = re.fullmatch(r"(\d+):(\d+):(\d+)(?:\.\d+)?", a["Target"])
         if not m:
             raise RuntimeError("Only seeking by time is supported")
-        await vlc.seek(player.offset + ((int(m[1]) * 60 + int(m[2])) * 60 + int(m[3])) * 1000)
+        await controls.do("seek", player.base + player.offset + ((int(m[1]) * 60 + int(m[2])) * 60 + int(m[3])) * 1000, player=player)
     elif action == "GetTransportInfo":
-        return player.current_state(), "OK", 1
+        return transport(player), "OK", 1
     elif action == "GetPositionInfo":
         t = hms(player.position())
         return int(bool(player.uri)), hms(vlc.duration), player.meta, player.uri, t, t, 0, 0

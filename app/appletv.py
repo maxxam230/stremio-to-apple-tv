@@ -10,8 +10,14 @@ import base
 VLC_APP = "org.videolan.vlc-ios"
 
 
+class Unreachable(Exception):
+    """The Apple TV can't be found, or doesn't answer."""
+
+
 class Remote:
     """Apple's Companion protocol: wakes the Apple TV and opens VLC."""
+
+    PATIENCE = 4  # seconds for one command
 
     def __init__(self, tv):
         self.tv = tv
@@ -37,7 +43,7 @@ class Remote:
             if not found:
                 found = await pyatv.scan(loop, identifier=self.tv["identifier"], timeout=5)
             if not found:
-                raise RuntimeError("Apple TV not found on this network")
+                raise Unreachable("Apple TV not found on this network")
             device = found[0]
             device.set_credentials(Protocol.Companion, self.tv["credentials"])
             atv = await pyatv.connect(device, loop, protocol=Protocol.Companion)
@@ -54,21 +60,26 @@ class Remote:
     def connection_closed(self):
         self.atv = None
 
-    async def open(self, link):
-        for attempt in (1, 2):
+    async def use(self, command, again=True):
+        """Do this with the connection. It may have gone stale, so by default try once more with a new one."""
+        for last in (False, True) if again else (True,):
             atv = await self.connect()
             try:
-                if atv.power.power_state == PowerState.Off:
-                    await atv.power.turn_on()
-                await atv.apps.launch_app(link)
-                return
-            except Exception:
-                # The kept-open connection may have gone stale, so try once more with a new one.
+                return await asyncio.wait_for(command(atv), self.PATIENCE)
+            except Exception as e:
                 self.atv = None
                 atv.close()
-                if attempt == 2:
-                    raise
+                if last:
+                    raise Unreachable(f"{self.tv['name']} does not answer") from e
+
+    async def wake(self, atv):
+        if atv.power.power_state == PowerState.Off:
+            await atv.power.turn_on()
+
+    async def open(self, link):
+        await self.use(self.wake)
+        await self.use(lambda atv: atv.apps.launch_app(link))
 
     async def press(self, button):
-        atv = await self.connect()
-        await getattr(atv.remote_control, button)()
+        # If the first menu press did arrive after all, a second one would leave VLC.
+        await self.use(lambda atv: getattr(atv.remote_control, button)(), again=button != "menu")

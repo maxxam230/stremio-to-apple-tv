@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -18,6 +19,7 @@ import aiohttp
 import psutil
 
 import base
+from player import Video
 
 SERVER = "http://127.0.0.1:11470"
 APP_NAMES = ("stremio-shell-ng.exe", "stremio.exe")
@@ -83,6 +85,20 @@ def free_port():
         return s.getsockname()[1]
 
 
+@dataclass
+class Session:
+    """The video that Stremio plays on the TV. Times are in milliseconds."""
+    id: int
+    video: str
+    at: float
+    stage: str = "choosing"  # its subtitles and audio track, and then loading, playing or over
+    paused: bool = False
+    length: int = 0
+    tracks: list | None = None  # audio tracks, once Stremio's server has found them
+    audio: str = ""
+    again: float = -99.0  # when VLC was last opened again after a crash
+
+
 class Follower:
     current = None
 
@@ -99,13 +115,11 @@ class Follower:
         self.clear()
 
     def clear(self):
-        self.session = None  # the video that Stremio plays on the TV: id, video, start, tracks, audio
+        self.session = None
         self.player = None
         self.info = {}
         self.subs = ("", 0)
         self.latest = {}  # what Stremio last said about its player
-        self.paused = False
-        self.started = self.over = False
 
     @property
     def config(self):
@@ -284,46 +298,42 @@ class Follower:
         if self.closing:
             return
         s, p = self.session, self.player
-        state = {"on": self.target_player() is not None, "id": s["id"] if s else None}
+        state = {"on": self.target_player() is not None, "id": s.id if s else None}
         if s and p:
-            status = p.vlc.status()
-            busy = p.state == "TRANSITIONING" or s["choosing"]
+            does = p.state()
             if p.vlc.lost:
-                s["at"] = p.place()
-            if not busy and status in ("playing", "paused"):
-                self.started, self.over = True, False
-                self.paused = status == "paused"
-                s["at"] = p.place()
-            elif not busy and self.started and status in ("idle", "off") and not self.over and not p.stopping:
-                if status == "off" and not p.halted and p.vlc.asked("seekTo", within=30) and time.monotonic() - s.get("again", -99) > 60:
-                    s["again"] = time.monotonic()
+                s.at = p.place()
+            if s.stage != "choosing" and does in ("playing", "paused"):
+                s.stage, s.paused, s.at = "playing", does == "paused", p.place()
+            elif s.stage == "loading" and does == "stopped":
+                s.stage, s.paused = "over", True  # it could not start
+            elif s.stage == "playing" and does == "stopped" and not p.stopping:
+                if p.vlc.why == "quit" and p.vlc.asked("seekTo", within=30) and time.monotonic() - s.again > 60:
+                    s.again = time.monotonic()
                     log("VLC closed after a skip, so it opens again")
-                    self.show(s["at"])
+                    self.show(s.at)
                     return
-                # It ended, or someone stopped it on the TV.
-                self.over = self.paused = True
+                s.stage, s.paused = "over", True
                 length = p.length()
-                ended = status == "idle" and not p.halted and length > 0 and length - s["at"] < 15000
-                log("the video ended" if ended else "the video was stopped" if p.halted else "the video was stopped on the TV")
+                ended = p.vlc.why in ("ended", "tv") and length > 0 and length - s.at < 15000
+                log("the video ended" if ended else "the video was stopped" if p.vlc.why == "app" else "the video was stopped on the TV")
                 p.forget()
-            elif not busy and p.state == "STOPPED" and not self.started:
-                self.paused = True  # it could not start
-            state.update(time=round(s["at"]), duration=round(p.length() or s["length"]), paused=self.paused, ended=ended, tracks=s["tracks"],
-                         loading=not self.paused and ((busy and not s["choosing"]) or status == "loading"))
+            state.update(time=round(s.at), duration=round(p.length() or s.length), paused=s.paused, ended=ended, tracks=s.tracks,
+                         loading=does == "loading" and s.stage != "choosing" and not s.paused)
         await self.js(f"window.__tv && window.__tv.state({json.dumps(state)})")
 
     async def info_loop(self):
         """Keep up with the title and the chosen subtitles."""
         last = None
         while True:
-            await asyncio.sleep(0.2 if self.session and self.session["choosing"] else 0.6)
+            await asyncio.sleep(0.2 if self.session and self.session.stage == "choosing" else 0.6)
             if not self.session:  # looking through Stremio's page takes it time, so only do that during a video
                 last = None
                 continue
             text = await self.js("window.__tv ? window.__tv.info() : null", wait=True)
             info = json.loads(text) if text else {}
             s = self.session
-            if not s or info.get("id") != s["id"]:
+            if not s or info.get("id") != s.id:
                 last = None
                 continue
             self.info = {k: v for k, v in info.items() if k not in ("subs", "id", "page", "chosen", "tracks", "settled")}
@@ -335,7 +345,7 @@ class Follower:
             # Wait until it is the same twice, because the delay buttons go in small steps.
             if now == last and now != self.subs:
                 self.subs = now
-                if not s["choosing"] and not self.over:
+                if s.stage in ("loading", "playing"):
                     log("other subtitles" if now[0] else "subtitles off")
                     self.show(self.player.place())
             last = now
@@ -343,10 +353,9 @@ class Follower:
     # -- what Stremio does -----------------------------------------------------
     def show(self, at):
         s = self.session
-        self.over = self.started = False
-        s["at"] = at
-        self.player.hold = self.paused
-        self.player.open(s["video"], self.subs[0], self.subs[1], s["audio"], at)
+        s.stage, s.at = "loading", at
+        self.player.hold = s.paused
+        self.player.open(Video(s.video, *self.subs, s.audio), at)
 
     async def hear(self, m):
         kind, s, p = m["type"], self.session, self.player
@@ -355,24 +364,22 @@ class Follower:
                 await self.load(m)
             elif not s or not p:
                 return
-            elif kind == "stop" and m["id"] == s["id"]:
+            elif kind == "stop" and m["id"] == s.id:
                 self.clear()
                 p.stop()  # waits a moment, because the next episode may follow
             elif kind == "pause":
-                await (self.pause() if m["value"] else self.play())
-            elif kind == "seek":
-                await self.seek(m["to"])
-            elif kind == "skip":
-                await self.seek(max(0, (p.place() if self.started else s["at"]) + m["by"]))
+                await self.manager.controls.do("pause" if m["value"] else "play")
+            elif kind in ("seek", "skip"):
+                await self.manager.controls.do(kind, m["to" if kind == "seek" else "by"])
             elif kind == "volume":
-                await p.volume("volume_up" if m["up"] else "volume_down")
+                await self.manager.controls.do("volume_up" if m["up"] else "volume_down")
             elif kind == "audio":
-                track = next((t for t in s["tracks"] or [] if t["id"] == m["track"]), None)
+                track = next((t for t in s.tracks or [] if t["id"] == m["track"]), None)
                 audio = "" if track is None or track["first"] else f"0:{track['index']}"
-                if audio != s["audio"]:
-                    s["audio"] = audio
+                if audio != s.audio:
+                    s.audio = audio
                     log("other audio track:", track["lang"] if track else "")
-                    if not s["choosing"]:
+                    if s.stage in ("loading", "playing"):
                         self.show(p.place())
             await self.tell()
         except Exception as e:
@@ -385,36 +392,30 @@ class Follower:
         old = self.player
         self.clear()
         self.player = player
-        self.session = s = {"id": m["id"], "video": original(m["url"]), "start": m["start"], "at": m["start"], "length": 0, "tracks": None, "audio": "", "choosing": True}
-        if player.stopping:  # the previous episode
-            player.stopping.cancel()
-            player.stopping = None
+        self.session = s = Session(m["id"], original(m["url"]), m["start"])
         if old and old is not player:
             await old.halt()
         log("playing on", player.name)
-        player.started = time.monotonic()
-        player.say(f"Preparing the video for {player.name}…")
+        began = time.monotonic()
         # Open VLC now, and use that time for Stremio to choose its subtitles.
         ready = asyncio.create_task(player.make_ready())
         asyncio.create_task(self.probe(s))
-        asyncio.create_task(self.warm(player, s["video"]))
+        asyncio.create_task(self.warm(player, s.video))
         known = None
-        while time.monotonic() - player.started < 3.2:
+        while time.monotonic() - began < 3.2:
             await asyncio.sleep(0.1)
-            if self.session is not s:
+            if self.session is not s or s.stage != "choosing":
                 return
-            if s["tracks"] is not None and known is None:
+            if s.tracks is not None and known is None:
                 known = time.monotonic()
                 await self.tell()
             # Stremio picks its audio track a moment after it hears which ones there are.
-            audio_done = known and (len(s["tracks"]) < 2 or time.monotonic() - known > 0.5)
+            audio_done = known and (len(s.tracks) < 2 or time.monotonic() - known > 0.5)
             if audio_done and (self.subs[0] or self.latest.get("settled")):
                 break
         await ready
-        if self.session is not s:
-            return
-        s["choosing"] = False
-        self.show(s["at"])
+        if self.session is s and s.stage == "choosing":
+            self.show(s.at)
 
     async def warm(self, player, video):
         """Find out where the link leads while Stremio is still choosing."""
@@ -425,10 +426,10 @@ class Follower:
 
     def choices(self):
         """The subtitles and audio tracks that can be picked in the window."""
-        s = self.session or {}
+        s = self.session
         return {"subs": self.latest.get("tracks") or [], "sub": (self.latest.get("subs") or {}).get("id"), "delay": self.subs[1] if self.subs[0] else 0,
-                "audio": [{"id": t["id"], "lang": t["lang"], "title": t["title"]} for t in s.get("tracks") or []],
-                "track": next((t["id"] for t in s.get("tracks") or [] if s["audio"] == f"0:{t['index']}"), 1)}
+                "audio": [{"id": t["id"], "lang": t["lang"], "title": t["title"]} for t in s.tracks or []],
+                "track": next((t["id"] for t in s.tracks or [] if s.audio == f"0:{t['index']}"), 1)}
 
     async def pick(self, what, value):
         if self.on:
@@ -437,44 +438,56 @@ class Follower:
     async def probe(self, s):
         """Ask Stremio's server for the length and the audio tracks."""
         try:
-            async with self.manager.session.get(f"{SERVER}/hlsv2/probe", params={"mediaURL": s["video"]}, timeout=aiohttp.ClientTimeout(total=20)) as r:
+            async with self.manager.session.get(f"{SERVER}/hlsv2/probe", params={"mediaURL": s.video}, timeout=aiohttp.ClientTimeout(total=20)) as r:
                 found = await r.json(content_type=None)
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
             return
         try:
-            s["length"] = round((found["format"].get("duration") or 0) * 1000)
-            if s["length"] and self.player:
-                self.player.lengths[s["video"]] = s["length"]
+            s.length = round((found["format"].get("duration") or 0) * 1000)
+            if s.length and self.player:
+                self.player.lengths[s.video] = s.length
             audio = [t for t in found["streams"] if t.get("track") == "audio"]
             if self.player:
-                self.player.tracks[s["video"]] = [t["index"] for t in audio]
-            s["tracks"] = [{"id": n + 1, "type": "audio", "lang": t.get("language") or f"Track {n + 1}", "title": t.get("title") or t.get("language") or "", "codec": t.get("codec"),
+                self.player.tracks[s.video] = [t["index"] for t in audio]
+            s.tracks = [{"id": n + 1, "type": "audio", "lang": t.get("language") or f"Track {n + 1}", "title": t.get("title") or t.get("language") or "", "codec": t.get("codec"),
                             "demux-channel-count": t.get("channels"), "index": t["index"], "first": n == 0} for n, t in enumerate(audio)]
         except (KeyError, TypeError, AttributeError):
             return
 
     async def pause(self):
-        self.paused = True
-        if self.player.state == "TRANSITIONING" or self.session["choosing"]:
-            self.player.hold = True
-        elif not self.over:
+        self.session.paused = True
+        if self.session.stage != "over":
             await self.player.pause()
 
     async def play(self):
-        self.paused = False
-        if self.session["choosing"] or self.player.state == "TRANSITIONING":
-            self.player.hold = False
-        elif self.over or not self.started:
-            self.show(self.session["at"])  # it was stopped on the TV
-        else:
-            await self.player.resume()
-
-    async def seek(self, to):
         s = self.session
-        s["at"] = to
-        if self.over or s["choosing"]:
-            return  # it starts there
-        await self.player.go(to)
+        s.paused = False
+        if s.stage == "over":
+            self.show(s.at)  # it was stopped on the TV
+        else:
+            await self.player.play()
+
+    async def go(self, to):
+        s = self.session
+        s.at = max(0, to)
+        if s.stage in ("loading", "playing"):  # otherwise it starts there
+            await self.player.go(s.at)
+
+    async def skip(self, by):
+        await self.go((self.player.place() if self.session.stage == "playing" else self.session.at) + by)
+
+    async def reload(self):
+        """Close the video and open it again at the same place."""
+        s = self.session
+        if s.stage != "choosing":
+            s.paused = s.paused and s.stage != "over"
+            self.player.shown = None
+            self.show(s.at)
+
+    async def halt(self):
+        self.session.stage, self.session.paused = "over", True
+        self.poke.set()
+        await self.player.halt()
 
     async def next(self):
         if self.on:

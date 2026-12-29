@@ -17,7 +17,7 @@ Done and on `main`:
 - [x] IntelliJ project with run buttons (`docs/intellij.md`). Made by hand, **not yet opened in a real IntelliJ**.
 - [x] `CLAUDE.md`, `docs/architecture.md`, and a stand-in for VLC (`tests/fake_vlc.py`).
 
-Nothing else of 1.2.0 is built. Everything below is design, not code.
+What has a tick below is built, on the branch `version-1.2.0`. The rest is design, not code.
 
 What the owner saw on real hardware:
 
@@ -56,17 +56,19 @@ Files: `vlc.py`, `player.py`, `follow.py`, `dlna.py`, new `tests/test_playing.py
 
 Today about ten flags are changed in some fifty places (`active`, `playing`, `opening`, `waiting`, `closing`, `lost`, `settled`, `state`, `showing`, `burned`, `halted`, `hold`, `stopping`, `started`, `over`, `paused`, `choosing`). They can contradict each other.
 
-- [ ] First write tests for how it behaves now, with `tests/fake_vlc.py` in the same process: start, pause, play, skip, quick skips, another audio track, next episode, stop, VLC crashes on a skip, VLC crashes on closing. Tidy that file up for this (it was a quick script) and give it a faked `Remote` next to it.
-- [ ] `Vlc.phase`: `idle`, `opening`, `loading`, `playing`, `paused` or `closing`, set in one method that also calls `on_change`. Everything else (`has_video`, `playing`) is derived from it. While `closing`, only "no video any more" counts.
-- [ ] `Vlc.why`: how the last video ended: `ended`, `tv` (someone stopped it), `quit` (VLC is gone) or `app`.
-- [ ] `Player.state()`: `loading`, `playing`, `paused` or `stopped`, derived from "is a video being prepared" and `Vlc.phase`. `dlna.py` translates it to the DLNA words. Nobody sets a state by hand.
-- [ ] `Player.wanted` becomes a small named tuple (video, subs, delay, audio) plus `shown`. The ten copies of `if generation != self.generation: return` become one `self.check(generation)` that raises `Replaced`.
-- [ ] `Follower`: a small class `Session` for the current video, with one `stage`: `choosing`, `loading`, `playing` or `over`.
-- [ ] **One way to do each thing.** `Player` and `Follower` get the same method names: `play`, `pause`, `skip`, `go`, `halt`, `reload`. A new `app/controls.py` has `Controls.do(command, value, source)`, which picks the follower when the video comes from Stremio and otherwise the player. The window, phones, Stremio (`Follower.hear`), hotkeys (`keys.py`) and the cast menu all go through it. That removes the double pause and skip code, and fixes a bug: a pause from the window while a video loads is lost now, because it goes past the follower.
-- [ ] `Remote.press` and `Remote.open` share one helper with a time limit of about 4 seconds, that drops a stale connection and tries once more. **Never** try `menu` a second time by itself: if the first press did arrive, the second one leaves VLC. "Can't connect" becomes its own error class, `Unreachable`.
-- [ ] Search for leftovers: no flag or method that nothing uses, no two methods that do the same.
+- [x] First write tests for how it behaves now, with `tests/fake_vlc.py` in the same process: start, pause, play, skip, quick skips, another audio track, next episode, stop, VLC crashes on a skip, VLC crashes on closing. Tidy that file up for this (it was a quick script) and give it a faked `Remote` next to it.
+- [x] `Vlc.phase`: `idle`, `opening`, `loading`, `playing`, `paused` or `closing`, set in one method that also calls `on_change`. Everything else (`has_video`, `playing`) is derived from it. While `closing`, only "no video any more" counts.
+- [x] `Vlc.why`: how the last video ended: `ended`, `tv` (someone stopped it), `quit` (VLC is gone) or `app`.
+- [x] `Player.state()`: `loading`, `playing`, `paused` or `stopped`, derived from "is a video being prepared" and `Vlc.phase`. `dlna.py` translates it to the DLNA words. Nobody sets a state by hand.
+- [x] `Player.wanted` becomes a small named tuple (video, subs, delay, audio) plus `shown`. The ten copies of `if generation != self.generation: return` become one `self.check(generation)` that raises `Replaced`.
+- [x] `Follower`: a small class `Session` for the current video, with one `stage`: `choosing`, `loading`, `playing` or `over`.
+- [x] **One way to do each thing.** `Player` and `Follower` get the same method names: `play`, `pause`, `skip`, `go`, `halt`, `reload`. A new `app/controls.py` has `Controls.do(command, value, source)`, which picks the follower when the video comes from Stremio and otherwise the player. The window, phones, Stremio (`Follower.hear`), hotkeys (`keys.py`) and the cast menu all go through it. That removes the double pause and skip code, and fixes a bug: a pause from the window while a video loads is lost now, because it goes past the follower.
+- [x] `Remote.press` and `Remote.open` share one helper with a time limit of about 4 seconds, that drops a stale connection and tries once more. **Never** try `menu` a second time by itself: if the first press did arrive, the second one leaves VLC. "Can't connect" becomes its own error class, `Unreachable`.
+- [x] Search for leftovers: no flag or method that nothing uses, no two methods that do the same.
 
-*On the stand-in:* every step from Task 0 works the same or better.
+*On the stand-in:* every step from Task 0 works the same or better. Done: no step got slower.
+
+Also found and fixed: while a video was loading, Stop in the window didn't stop it, and a skip was lost. `tests/real_stremio.py` checks the bridge in the real Stremio, and `tests/real_vlc.py` lets VLC for Windows play what the app sends.
 
 ## Task 2: VLC stays open, and switching is faster
 
@@ -78,7 +80,7 @@ Files: `player.py`, `vlc.py`, `manager.py`, `main.py`, `follow.py`, `bridge.js`.
 - [ ] At play: if VLC is connected and answers `GET /`, send the video right away. Ask the TV to open VLC at the same time, for when it is in the background. Wait for that only if VLC doesn't answer or the TV sleeps.
 - [ ] Closing a video: press `menu`, wait for `ended` or for silence. Still a video after about 1.2 s: press once more. Only then use the websocket's `ended`.
 - [ ] Waiting after closing: `Vlc.CLOSING` is a fixed 1.5 s. VLC sends `ended` when its player starts to disappear, so what is left is only the animation. Too short means sound without a picture, and how short is safe can only be found on a real Apple TV. **So keep 1.5 s**, and look for speed elsewhere.
-- [ ] VLC quits within a few seconds after a command from the app: say "Opening VLC again…" and go on at the same spot. The second time within a minute: stop and say "VLC keeps closing".
+- [ ] VLC quits within a few seconds after a command from the app: say "Opening VLC again…" and go on at the same spot. Now it goes on about 6 seconds too far, because `Vlc.position` keeps counting while VLC is gone, and the cast menu doesn't open VLC again at all. The second time within a minute: stop and say "VLC keeps closing".
 - [ ] A video of this app that is still in VLC from before (after a crash, or when the laptop slept): remember in the settings that a video was sent, and close it at the next start. Never close a video that came from somewhere else.
 - [ ] Load the start of the next episode in the last two minutes. `tv.info` can read the link: `player.nextVideo.deepLinks.player` is `stremio:///player/<stream>/...` once Stremio knows the next stream, and `<stream>` is JSON packed with lz-string (`compressToEncodedURIComponent`). Only for plain `http(s)` links. Keep it in a second `Source`, which `load_ahead` takes over when that link is played. If this gets complicated, leave it out.
 
@@ -193,6 +195,7 @@ Files: `window.html`, `update.py`, `manager.py`, tests.
 
 Only tested with stand-ins. Mention this list to the owner before the release, and add to it.
 
+- The new time limit of 4 seconds for a command to the Apple TV, also when it has to wake up first.
 - Closing a video with `menu`, and whether 1.5 s after it is always enough.
 - Whether VLC stays open when skipping, switching the audio track and playing the next episode.
 - The late sound after pausing and playing.
