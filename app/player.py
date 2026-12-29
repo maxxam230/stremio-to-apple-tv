@@ -69,13 +69,16 @@ class Player:
         log(f"{self.name}:", *parts)
 
     def say(self, trouble, detail=""):
+        """Something is wrong with this TV, or with an empty word not any more. The message comes from situation.py."""
         self.trouble, self.detail = trouble, without_links(detail)
 
     # -- commands from Stremio -----------------------------------------------
     def load(self, uri, meta):
+        """The cast menu gives a video. It plays after cast()."""
         self.uri, self.meta, self.shown = uri, meta, None
 
     async def cast(self):
+        """The cast menu starts the video."""
         if not self.uri:
             raise RuntimeError("Nothing to play")
         if self.state() == "paused" and self.shown:
@@ -101,6 +104,7 @@ class Player:
         return self.generation
 
     def check(self, generation):
+        """End the work for a video that was replaced in the meantime."""
         if generation != self.generation:
             raise Replaced
 
@@ -114,6 +118,7 @@ class Player:
         asyncio.create_task(self.attempt(generation, video, start))
 
     async def attempt(self, generation, video, start):
+        """Show the video, and turn what goes wrong into a word for the window."""
         try:
             await self._show(generation, video, start)
         except Replaced:
@@ -277,6 +282,7 @@ class Player:
         self.keep_playing()
 
     async def send_video(self, link, start):
+        """Give VLC a link over its own connection."""
         self.vlc.reset()
         self.vlc.mark(start)
         self.sending()
@@ -394,6 +400,7 @@ class Player:
         return self.base + self.vlc.position()
 
     def length(self):
+        """How long the original is, or 0 when that isn't known yet."""
         known = self.lengths.get(self.wanted.link) if self.wanted else None
         return known or (0 if self.burned else self.vlc.duration)
 
@@ -503,10 +510,12 @@ class Player:
         return self.is_preparing or self.shown is not None and time.monotonic() - self.arrived < 5
 
     def keep_playing(self):
+        """VLC can pause by itself while a video opens. Nobody asked for that, so play again."""
         if not self.paused and self.settling():
             self.insist("play", self.settling)
 
     async def play(self):
+        """Go on, or try again after a problem."""
         again = self.trouble and self.wanted and not self.shown and not self.is_preparing
         self.wish(False)
         if again:

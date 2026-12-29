@@ -49,6 +49,7 @@ class Follower:
         self.clear()
 
     def clear(self):
+        """Nothing from Stremio plays any more."""
         self.session = None
         self.player = None
         self.info = {}
@@ -67,9 +68,11 @@ class Follower:
         return chosen if chosen == "pc" or chosen in ids else ids[0] if ids else None
 
     def target_player(self):
+        """The chosen Apple TV, or None on this PC."""
         return self.manager.player(self.target)
 
     async def choose(self, id):
+        """Someone picked an Apple TV or this PC. A video that plays moves along, and goes on at the same spot."""
         before, came = self.player, self.target
         self.config["target"] = id
         base.save_config()
@@ -187,6 +190,7 @@ class Follower:
                 pass
 
     async def tell(self, ended=False):
+        """Tell Stremio once what the TV does, and notice that a video began or ended."""
         if self.closing:
             return
         s, p = self.session, self.player
@@ -241,11 +245,13 @@ class Follower:
 
     # -- what Stremio does -----------------------------------------------------
     def show(self, at):
+        """Play the video of this session from here, with the subtitles and audio track that were chosen."""
         s = self.session
         s.stage, s.at, s.why = "loading", at, ""
         self.player.open(Video(s.video, *self.subs, s.audio), at)
 
     async def hear(self, m):
+        """Something happened in Stremio's page."""
         kind, s, p = m["type"], self.session, self.player
         # While Stremio still chooses, it also pauses and plays by itself.
         source = "stremio" if not s or s.stage == "choosing" else "laptop"
@@ -278,6 +284,7 @@ class Follower:
             log(f"{kind}:", e or type(e).__name__)
 
     async def load(self, m):
+        """Stremio starts a video. While it chooses subtitles and audio, VLC opens and the link is looked up."""
         player = self.target_player()
         if player is None:
             return
@@ -325,6 +332,7 @@ class Follower:
                 "track": next((t["id"] for t in s.tracks or [] if s.audio == f"0:{t['index']}"), 1)}
 
     async def pick(self, what, value):
+        """Choose subtitles or audio in Stremio itself, so that Stremio and the window show the same."""
         if self.on:
             await self.page.js(f"window.__tv && window.__tv.pick({json.dumps(what)}, {json.dumps(value)})")
 
@@ -352,6 +360,7 @@ class Follower:
             await self.player.pause()
 
     async def play(self):
+        """Go on. A video that was stopped on the TV opens again."""
         s = self.session
         if s.stage == "over":
             self.player.wish(False)
@@ -360,6 +369,7 @@ class Follower:
             await self.player.play()
 
     async def go(self, to):
+        """Move to this place."""
         s = self.session
         s.at = max(0, to)
         if s.stage in ("loading", "playing"):  # otherwise it starts there
@@ -376,12 +386,14 @@ class Follower:
             self.show(s.at)
 
     async def halt(self):
+        """Stop on the TV, but keep the video, so that it can go on."""
         s = self.session
         s.stage, s.why = "over", "app"
         self.poke.set()
         await self.player.halt()
 
     async def next(self):
+        """Let Stremio go to the next episode."""
         if self.on:
             await self.page.js("window.__tv && window.__tv.next()", wait=True)
 

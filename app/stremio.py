@@ -73,6 +73,7 @@ def restart(exe, port):
 
 
 def free_port():
+    """A port that no program uses, different every time."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]

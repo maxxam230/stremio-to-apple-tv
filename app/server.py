@@ -9,6 +9,7 @@ from base import own_addresses
 
 
 def make_app(manager):
+    """Every address that the app answers to."""
     app = web.Application(middlewares=[guard(manager)])
     app.add_routes([*window.routes(manager), *manager.phones.routes(), *dlna.routes(manager), *share.routes(manager)])
     return app

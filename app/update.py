@@ -27,16 +27,19 @@ MAX_SIZE = 200 * 1024 * 1024
 
 
 def number(text):
+    """A version as numbers, so that they can be compared."""
     m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(map(int, m.groups())) if m else None
 
 
 def genuine_host(url):
+    """Whether this address is GitHub's."""
     host = url.host or ""
     return url.scheme == "https" and (host == "github.com" or host.endswith(".githubusercontent.com"))
 
 
 def tls():
+    """The certificates to check GitHub with."""
     context = ssl.create_default_context()
     try:
         import certifi
@@ -61,6 +64,7 @@ def read_release(release):
 
 
 async def check(session):
+    """Ask GitHub for the newest release. Returns what read_release makes of it."""
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "stremio-to-apple-tv"}
     async with session.get(LATEST, headers=headers, ssl=tls(), timeout=aiohttp.ClientTimeout(total=15)) as r:
         if r.status == 404:  # nothing published yet
@@ -115,11 +119,13 @@ def swap(program):
 
 
 def restart(program):
+    """Start this version of the program."""
     # The first setting tells PyInstaller that this is a new start, not a part of the running program.
     subprocess.Popen([str(program), "--updated"], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, close_fds=True)
 
 
 def program():
+    """The .exe that runs now, or None when it runs from the code."""
     return Path(sys.executable) if getattr(sys, "frozen", False) else None
 
 
@@ -166,6 +172,7 @@ class Updates:
             await sleep(soon.pop(0) if soon else 3600)
 
     async def ignore(self):
+        """Don't ask again about this version."""
         if self.newer:
             base.CONFIG["ignored_update"] = self.newer["version"]
             base.save_config()

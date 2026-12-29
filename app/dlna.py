@@ -49,6 +49,7 @@ def transport(player):
 
 
 async def act(controls, player, action, a):
+    """Do one action of the cast menu. Returns its answers in the order of ACTIONS."""
     vlc = player.vlc
     if action == "SetAVTransportURI":
         player.load(a["CurrentURI"], a["CurrentURIMetaData"])
@@ -86,6 +87,7 @@ async def act(controls, player, action, a):
 
 
 def device_xml(player):
+    """What this Apple TV says about itself."""
     base = f"/dlna/{player.tv['id']}"
     services = "".join(
         f"<service><serviceType>{SERVICE}{s}:1</serviceType><serviceId>urn:upnp-org:serviceId:{s}</serviceId><SCPDURL>{base}/{s}.xml</SCPDURL>"
@@ -96,6 +98,7 @@ def device_xml(player):
 
 
 def scpd_xml(service):
+    """Which actions a service has."""
     names, actions = set(), ""
     for action, (ins, outs) in ACTIONS[service].items():
         args = ""
@@ -211,6 +214,7 @@ class Ssdp(asyncio.DatagramProtocol):
 
 
 async def start_ssdp(players):
+    """Listen for searches for TVs, on every network of this PC."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     if hasattr(socket, "SO_REUSEPORT"):

@@ -25,6 +25,7 @@ class StremioKeys(threading.Thread):
         future.add_done_callback(lambda f: f.exception() and log("Keys:", f.exception()))
 
     def run(self):
+        """Watch which window is in front, and hold the keys only then."""
         import ctypes
         from ctypes import wintypes
         user32 = ctypes.WinDLL("user32")

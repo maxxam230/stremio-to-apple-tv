@@ -40,14 +40,18 @@ fetch(location.pathname, { method: 'POST' }).then(r => r.ok ? r.json() : Promise
 
 
 def fingerprint(key):
+    """What is stored of a key, so that the settings file can't open anything."""
     return hashlib.sha256(key.encode()).hexdigest()
 
 
 def short(text):
+    """A name that says nothing about the link behind it."""
     return fingerprint(str(text))[:16]
 
 
 class Phones:
+    """The phones that were paired: letting them in, what they see and what they may do."""
+
     def __init__(self, manager):
         self.manager = manager
         self.codes = {}  # code -> until when it works
@@ -73,6 +77,7 @@ class Phones:
         return port == str(base.PORT) and (name in base.own_addresses() or name.lower() == self.name)
 
     def phone_of(self, key):
+        """The phone that has this key, or None."""
         mark = fingerprint(key)
         return next((p for p in self.paired if secrets.compare_digest(p["key"], mark)), None)
 
@@ -84,6 +89,7 @@ class Phones:
     # -- the PC's own name on the network ----------------------------------------
     @property
     def name(self):
+        """The PC's own name on the network. It is random, so that it says nothing about the PC."""
         config = base.CONFIG
         if not config.get("pc"):
             config["pc"] = secrets.token_hex(3)
@@ -91,6 +97,7 @@ class Phones:
         return f"stremio-{config['pc']}.local"
 
     async def announce(self, zc):
+        """Make that name known on the network."""
         try:
             addresses = [str(n.ip) for n in base.networks()]
             self.service = AsyncServiceInfo("_stremio-remote._tcp.local.", f"{self.name[:-6]}._stremio-remote._tcp.local.", port=base.PORT,
@@ -134,6 +141,7 @@ class Phones:
         return web.Response(text=PAIR_PAGE, content_type="text/html", headers=HEADERS)
 
     async def pair(self, request):
+        """A phone trades the code of the QR code for its own key."""
         if time.monotonic() > self.codes.pop(request.match_info["code"], 0):
             raise web.HTTPForbidden()
         agent = request.headers.get("User-Agent", "")
@@ -147,6 +155,7 @@ class Phones:
         return web.json_response({"key": key, "name": f"http://{self.name}:{base.PORT}"}, headers=HEADERS)
 
     def picture(self, link):
+        """The address on this PC for a picture of an add-on."""
         if not re.match(r"https?://", link or "", re.I):
             return None
         name = short(link)
@@ -182,6 +191,7 @@ class Phones:
         return await window.command(self.manager, self.command(await request.json()), "phone")
 
     async def target(self, request):
+        """A phone picks another TV, or the PC."""
         id = (await request.json()).get("id")
         if id != "pc" and self.manager.player(id) is None:
             raise web.HTTPForbidden()

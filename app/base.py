@@ -23,6 +23,7 @@ def without_links(text):
 
 
 def log(*parts):
+    """A line for the window and for whoever helps. Links are left out here, so nobody else has to think of that."""
     line = without_links(" ".join(str(p) for p in (time.strftime("%H:%M:%S"), *parts)))
     RECENT.append(line)
     if sys.stdout:  # the app has no console
@@ -30,10 +31,12 @@ def log(*parts):
 
 
 def resource(name):
+    """A file that comes with the program. In the .exe those are unpacked somewhere else."""
     return Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / name
 
 
 def load_config():
+    """The settings, or empty ones. A damaged file is kept next to it."""
     try:
         config = json.loads(CONFIG_FILE.read_text("utf-8"))
     except FileNotFoundError:
@@ -52,6 +55,7 @@ CONFIG = load_config()
 
 
 def save_config():
+    """Write the settings. Call this after every change of CONFIG."""
     new = CONFIG_FILE.with_suffix(".new")
     new.write_text(json.dumps(CONFIG, indent=2), "utf-8")
     os.replace(new, CONFIG_FILE)  # in one step, so that a crash never leaves half a file
@@ -70,6 +74,7 @@ def networks():
 
 
 def own_addresses():
+    """Every address that this PC has itself."""
     return {"127.0.0.1", "::1", "localhost"} | {ip.ip for a in ifaddr.get_adapters() for ip in a.ips if ip.is_IPv4}
 
 
@@ -86,5 +91,6 @@ def address_for(peer):
 
 
 def hms(ms):
+    """Milliseconds as 0:00:00, the way the cast menu writes a time."""
     s = max(0, int(ms // 1000))
     return f"{s // 3600:02}:{s // 60 % 60:02}:{s % 60:02}"

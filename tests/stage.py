@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import time
+import unittest
 import warnings
 from unittest import mock
 
@@ -173,3 +174,28 @@ class Stage:
     def play_in_stremio(self, film="one", start=0):
         self.number += 1
         self.jobs.append(asyncio.create_task(self.stremio("load", id=self.number, url=self.film(film), start=start)))
+
+
+class OnStage(unittest.IsolatedAsyncioTestCase):
+    """A test with a stage of its own."""
+
+    async def set(self, **vlc):
+        self.stage = s = Stage(**vlc)
+        await s.start()
+        self.addAsyncCleanup(s.stop)
+        return s
+
+
+class FromStremio(OnStage):
+    """A test in which Stremio plays the video."""
+
+    async def playing(self, start=0, **vlc):
+        s = await self.set(**vlc)
+        s.link_stremio()
+        s.play_in_stremio(start=start)
+        await s.plays(start)
+        await until(lambda: s.said.get("paused") is False and not s.said["loading"])
+        return s
+
+    def smooth(self, s):
+        self.assertEqual([entry for entry in s.vlc.log if entry[0] in ("crash", "no picture", "left VLC")], [])

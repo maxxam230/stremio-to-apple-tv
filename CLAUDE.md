@@ -6,11 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Current work: [docs/plan-one-program.md](docs/plan-one-program.md).** The owner said yes to it, one step at a time, and tries each step before the next one starts. Read "Where step 0 stands" there first: it is the handoff note, with what is done, what is next and what was found on the way. Keep it up to date, and tick the boxes as you go. Step 0 is on the branch `one-program-step-0`, and only moves and renames code.
+**Current work: [docs/plan-one-program.md](docs/plan-one-program.md).** The owner said yes to all of it. Steps 1 to 3 are built one after the other, without the owner testing in between, and ship together as 2.0.0. Tick the boxes and write down what was found as you go. The end of each step has a git tag.
 
 [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
 
-**How the code works:** [docs/architecture.md](docs/architecture.md). Until step 0 is finished, its picture and file table still describe 1.2.2: see "The code in short" below for what moved.
+**How the code works:** [docs/architecture.md](docs/architecture.md). **Where to change what:** [docs/where-to-change.md](docs/where-to-change.md).
 
 **Older documents:** [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) and [docs/bugs-1.2.1.md](docs/bugs-1.2.1.md) say what went wrong on a real Apple TV. [docs/plan-1.2.2.md](docs/plan-1.2.2.md) is built, and lists what still has to be seen on a real one.
 
@@ -21,17 +21,6 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 - Every command, wherever it comes from, goes through `Controls.do`. Every message comes from `situation.message`.
 - `Player.state()` is worked out, never set. Only `Vlc.turn` changes `Vlc.phase`.
 - Each new video or stop gets a new `Player.generation`, and work for an older one ends by itself.
-
-Moved since 1.2.2, and not in `architecture.md` yet:
-
-| File | Has | Came from |
-| --- | --- | --- |
-| `links.py` | The links, subtitles and audio track that VLC gets | `player.py` |
-| `stremio.py` | Stremio as a program: finding and starting it | `follow.py` |
-| `page.py` | The connection to Stremio's page | `follow.py` |
-| `window.py`, `share.py` | Routes of the window, and of the video for VLC | `server.py` |
-
-The routes of phones are in `phone.py` and those of the cast menu in `dlna.py`. `server.py` puts them together and guards them.
 
 ## Rules from the owner
 
@@ -88,7 +77,7 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 
 ## Style
 
-- Plain Python, asyncio, no new packages without a good reason: each one ends up in the .exe. `window.html` is one file without a framework.
+- Plain Python, asyncio, no new packages without a good reason: each one ends up in the .exe. The window is plain HTML, CSS and JavaScript, without a framework.
 - Short methods, plain English names, comments that say why. Times are in milliseconds unless the name says otherwise.
 - Write `base.PORT` and `base.CONFIG`, never import those two by name: they change while running.
 - New behaviour comes with a test in `tests/`. Tests must not need a network, an Apple TV or Stremio.

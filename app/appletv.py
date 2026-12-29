@@ -33,6 +33,7 @@ class Remote:
         return self.tv.get("address")
 
     async def connect(self):
+        """The connection with the Apple TV. Looks at the known address first, and then on the whole network."""
         async with self.lock:
             if self.atv:
                 return self.atv
@@ -73,10 +74,12 @@ class Remote:
                     raise Unreachable(f"{self.tv['name']} does not answer") from e
 
     async def wake(self, atv):
+        """Switch the TV on when it sleeps."""
         if atv.power.power_state == PowerState.Off:
             await atv.power.turn_on()
 
     async def open(self, link):
+        """Open an app by its name, or whatever a link belongs to."""
         await self.use(self.wake)
         await self.use(lambda atv: atv.apps.launch_app(link))
 

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 @dataclass
 class Facts:
+    """Everything that a message can depend on."""
+
     tvs: bool = False  # whether there is an Apple TV
     name: str = ""  # the Apple TV that is used, or empty when Stremio plays on this PC
     paired: bool = True

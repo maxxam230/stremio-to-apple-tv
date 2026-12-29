@@ -1,32 +1,33 @@
 # How the app works
 
-This describes the code of version 1.2.2. Update it in the same commit as the code.
+Update this in the same commit as the code. [where-to-change.md](where-to-change.md) says which file to open for which change.
 
 ## In one picture
 
 ```
 Stremio (WebView2 page)                         this app                               Apple TV
-  bridge.js  <-- debugging port, 127.0.0.1 -->  follow.py
+  bridge.js  <-- debugging port, 127.0.0.1 -->  page.py -- follow.py
                                                    |  Follower: what Stremio wants
-  window.html (Edge) <-- http, 127.0.0.1 -->    server.py -- manager.py
+  window.html (Edge) <-- http, 127.0.0.1 -->    window.py -- manager.py
   phone browser <-- http, home network -->      phone.py  |
                                                    v
                                                 player.py  Player: one Apple TV
                                                    |-- appletv.py -- Companion --->  wakes it, opens VLC, buttons
                                                    |-- vlc.py ------ websocket --->  VLC "Remote Playback"
-                                                   |-- media.py ---- http <--------  VLC fetches the video from this PC
+                                                   |-- links.py                     what VLC gets: links, subtitles, audio track
+                                                   |-- share.py, media.py -- http <-- VLC fetches the video from this PC
 ```
 
 Everything runs in one asyncio loop, started by `main.serve`. The only other thread is `keys.py`.
 
 ## What happens when something is played
 
-1. `Follower.launch` starts Stremio with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<random>`. The port is saved, so a Stremio that is still open can be found again.
-2. `Follower.run` finds the page through `/json/list`, connects to it, and injects `bridge.js`. The bridge takes the place of `chrome.webview`.
+1. `Follower.launch` starts Stremio (`stremio.restart`) with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<random>`. The port is saved, so a Stremio that is still open can be found again.
+2. `Follower.run` finds the page through `/json/list` (`Page.find`), connects to it (`Page.follow`), and injects `bridge.js` (`Page.inject`). The bridge takes the place of `chrome.webview`.
 3. Stremio's web page sends `loadfile` for its PC player (mpv). The bridge keeps it from the PC and sends `{type: "load", url, start}` to the app. It answers Stremio with fake mpv events, so Stremio believes that its own player is running.
 4. `Follower.load` lets the TV get ready (`Player.make_ready`), asks Stremio's server for the audio tracks (`probe`), asks for the link (`warm`), and waits up to 3.2 s for Stremio to choose subtitles and audio.
-5. `Follower.show` calls `Player.open`, which runs `Player._show`: subtitles, VLC, close the old video, pick the audio track, send the link, wait until it plays, move to the start position.
-6. VLC loads `http://<this PC>:<port>/share/<token>/video.mkv`. `server.share` finds the token and `media.Source.send` streams it.
+5. `Follower.show` calls `Player.open`, which runs `Player._show`: subtitles (`subtitles_for`), VLC and closing the old video (`next_room`), the audio track (`pick_track`), sending the link (`send_link` or `send_directly`), waiting until it plays (`wait_for_picture`), and moving to the start position (`arrive`).
+6. VLC loads `http://<this PC>:<port>/share/<token>/video.mkv`. `share.py` finds the token and `media.Source.send` streams it.
 7. `Vlc.receive` follows what VLC says. `Follower.tell` passes it on to Stremio every half second, or at once when `poke` is set.
 
 ## The files in `app/`
@@ -36,11 +37,16 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `main.py` | Starts and stops everything | `main`, `serve`, `open_window`, `show_window`, `choose_port`, `is_this_app` |
 | `base.py` | Settings, log, addresses | `CONFIG`, `save_config`, `log`, `without_links`, `networks`, `address_for` |
 | `manager.py` | Owns the Apple TVs, the follower, phones and updates; builds the status that the window draws | `Manager.status`, `message`, `warm_up`, `release`, `scan`, `pair`, `code` |
-| `server.py` | All HTTP routes and who may use them | `make_app`, `guard`, `controls_do`, `manage`, `window_open`, `share` |
+| `server.py` | Puts all routes together, and decides who may use them | `make_app`, `guard`, `from_this_pc` |
+| `window.py` | The window: its files, what it hears and what its buttons do. The phones use parts of it. | `routes`, `pages`, `keep_telling`, `command`, `manage` |
+| `share.py` | Sends the TV the video and its subtitles | `routes` |
 | `controls.py` | The one way to give a command, wherever it comes from | `Controls`: `player`, `do` |
-| `follow.py` | Follows Stremio | `Session`; `Follower`: `launch`, `run`, `set_up`, `tell`, `hear`, `load`, `show` |
+| `stremio.py` | Stremio as a program | `running`, `installed`, `start`, `restart`, `SERVER` |
+| `page.py` | The connection with Stremio's page | `Page`: `find`, `follow`, `inject`, `js` |
+| `follow.py` | Follows what Stremio plays | `Session`; `Follower`: `launch`, `run`, `set_up`, `tell`, `hear`, `load`, `show`, `choose` |
 | `bridge.js` | Runs inside Stremio's page | `begin`, `take`, `tv.state`, `tv.info`, `tv.pick`, `tv.next` |
-| `player.py` | One Apple TV as a player | `Video`; `Player`: `open`, `_show`, `prepare`, `close_video`, `state` |
+| `player.py` | One Apple TV as a player | `Player`: `open`, `_show`, `prepare`, `close_video`, `state` |
+| `links.py` | What VLC gets from this PC | `Video`; `Links`: `link`, `subtitles`, `pick_track`; `converted_link` |
 | `vlc.py` | VLC's websocket | `Vlc`: `turn`, `connect`, `receive`, `watch`, `clear`, `seek`, `gather` |
 | `appletv.py` | Apple's Companion protocol through pyatv | `Remote`: `connect`, `use`, `open`, `press`; `Unreachable` |
 | `media.py` | Sends the video, loads ahead, hides audio tracks | `Source`, `mkv_audio`, `mp4_audio`, `relay` |
@@ -49,7 +55,9 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `keys.py` | Windows hotkeys while Stremio is in front during a cast (backup route only) | `StremioKeys` |
 | `phone.py` | Phone remote: pairing, checks, a status without links | `Phones` |
 | `update.py` | Looks for, checks and installs a new version | `Updates`, `check`, `read_release`, `download`, `swap`, `restart` |
-| `window.html` | The window and the phone page: one file, plain JavaScript | `draw`, `settings`, `update`, `open`, `control` |
+| `window.html`, `window.css` | The window and the phone page, and how they look | |
+| `window.js` | What that page does, in plain JavaScript | `draw`, `settings`, `update`, `open`, `control` |
+| `icons.js` | The icons and the drawn picture | `ICONS`, `scene` |
 | `version.py` | `VERSION` and `REPO` | |
 
 `base.PORT` and `base.CONFIG` change after import, so always write `base.PORT`, never `from base import PORT`.
@@ -105,7 +113,7 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 ## The tests
 
-`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, `tests/test_playing.py` plays from start to end. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
 
 ## The settings file
 

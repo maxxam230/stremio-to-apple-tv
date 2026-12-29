@@ -9,6 +9,8 @@ WHO = {"laptop": "the window", "phone": "a phone", "stremio": "Stremio"}
 
 
 class LaptopWins(Exception):
+    """A phone asked for the opposite of what was just done on the laptop."""
+
     def __init__(self):
         super().__init__("The laptop is in control")
 

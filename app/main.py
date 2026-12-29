@@ -30,6 +30,7 @@ NAME = "Stremio to Apple TV"  # the window's title ends with this
 
 
 async def serve(ready):
+    """Runs everything until the window is closed."""
     async with media.new_session() as session:
         manager = Manager(session)
         runner = web.AppRunner(make_app(manager), access_log=None)
@@ -108,6 +109,7 @@ def look_again():
 
 
 def message(text):
+    """A notice of Windows itself, for when there is no window."""
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, text, "Stremio to Apple TV", 0x40)
@@ -116,6 +118,7 @@ def message(text):
 
 
 def is_free(port):
+    """Whether no other program listens on this port."""
     # Listening shows this at once. Connecting to a free port takes Windows seconds.
     with socket.socket() as s:
         if sys.platform == "win32":
@@ -143,6 +146,7 @@ def refresh_icon():
 
 
 def is_this_app(port):
+    """Whether the program behind this port is this app."""
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}/", timeout=2) as r:
             return b"<title>Stremio to Apple TV</title>" in r.read(4096)
@@ -163,6 +167,7 @@ def choose_port():
 
 
 def main():
+    """Start, or show the app that is already open."""
     logging.disable(logging.CRITICAL)
     warnings.simplefilter("ignore", DeprecationWarning)  # pyatv renamed its volume buttons, the old ones do not wait for a reply
     port, already_open = choose_port()

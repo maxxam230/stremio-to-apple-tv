@@ -156,6 +156,7 @@ def converted_link(video, subs, delay, audio, start):
 
 
 def shift_subtitles(text, ms):
+    """Move every time in a subtitle file."""
     def move(m):
         h, mi, s, sep, f = int(m[1] or 0), int(m[2]), int(m[3]), m[4], int(m[5])
         t = max(0, ((h * 60 + mi) * 60 + s) * 1000 + f + int(ms))

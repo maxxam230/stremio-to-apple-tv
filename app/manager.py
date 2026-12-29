@@ -61,6 +61,7 @@ class Manager:
             self.watch(p)
 
     def watch(self, player):
+        """Follow VLC on this Apple TV for as long as the app is open."""
         player.vlc.on_change = self.follower.poke.set
         self.watchers[player] = asyncio.create_task(player.vlc.watch())
 
@@ -69,6 +70,7 @@ class Manager:
         return next((p for p in self.players if p.tv["id"] == id), None)
 
     def is_playing(self):
+        """Whether an update would interrupt something."""
         s = self.follower.session
         return bool(s and s.stage != "over") or any(p.state() != "stopped" for p in self.players)
 
@@ -123,6 +125,7 @@ class Manager:
                 await p.halt()
 
     def status(self):
+        """Everything the window draws. Phones get a part of it, through Phones.status."""
         added = {p.tv["identifier"] for p in self.players}
         follower = self.follower
         playing = follower.player if follower.session else None
@@ -149,6 +152,7 @@ class Manager:
         }
 
     async def scan(self):
+        """Look for Apple TVs on the network."""
         devices = await pyatv.scan(asyncio.get_running_loop(), timeout=5)
         self.found = {d.identifier: d for d in devices if d.identifier and "TV" in str(d.device_info.model_str)}
         return {"count": len(self.found)}
@@ -173,6 +177,7 @@ class Manager:
         return player
 
     async def pair(self, identifier):
+        """Add this Apple TV and let it show a code."""
         await self.cancel()
         device = self.found.get(identifier)
         if device is None:
@@ -195,6 +200,7 @@ class Manager:
             raise
 
     async def code(self, code):
+        """The code that the TV shows was typed in."""
         if self.pairing is None:
             raise RuntimeError("Start pairing again")
         device, handler, _ = self.pairing
@@ -215,6 +221,7 @@ class Manager:
         asyncio.create_task(self.warm_up(player))
 
     async def cancel(self):
+        """Stop pairing."""
         if self.pairing:
             _, handler, session = self.pairing
             self.pairing = None
@@ -224,6 +231,7 @@ class Manager:
                 await session.close()
 
     async def remove(self, id):
+        """Forget this Apple TV, with its pairing key."""
         p = self.player(id)
         if p:
             if self.follower.player is p and self.follower.session:
