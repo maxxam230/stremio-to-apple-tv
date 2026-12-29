@@ -1,8 +1,37 @@
-# Stremio to Apple TV
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Stremio to Apple TV
 
 A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is for the next version. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) and [docs/bugs-1.2.1.md](docs/bugs-1.2.1.md) say what went wrong on a real Apple TV. [docs/plan-1.2.2.md](docs/plan-1.2.2.md) is built, and lists what still has to be seen on a real one.
+**Current work: [docs/plan-one-program.md](docs/plan-one-program.md).** The owner said yes to it, one step at a time, and tries each step before the next one starts. Read "Where step 0 stands" there first: it is the handoff note, with what is done, what is next and what was found on the way. Keep it up to date, and tick the boxes as you go. Step 0 is on the branch `one-program-step-0`, and only moves and renames code.
+
+[docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
+
+**How the code works:** [docs/architecture.md](docs/architecture.md). Until step 0 is finished, its picture and file table still describe 1.2.2: see "The code in short" below for what moved.
+
+**Older documents:** [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) and [docs/bugs-1.2.1.md](docs/bugs-1.2.1.md) say what went wrong on a real Apple TV. [docs/plan-1.2.2.md](docs/plan-1.2.2.md) is built, and lists what still has to be seen on a real one.
+
+## The code in short
+
+One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's page and stands in for its PC player. `Follower` (`follow.py`) turns what Stremio wants into calls on `Player` (`player.py`, one per Apple TV). That opens VLC and presses buttons through `appletv.py`, and talks to VLC's websocket through `vlc.py`. VLC then fetches the video from this PC (`share.py`, `media.py`). `Manager` owns all of these and builds the status that the window and phones draw.
+
+- Every command, wherever it comes from, goes through `Controls.do`. Every message comes from `situation.message`.
+- `Player.state()` is worked out, never set. Only `Vlc.turn` changes `Vlc.phase`.
+- Each new video or stop gets a new `Player.generation`, and work for an older one ends by itself.
+
+Moved since 1.2.2, and not in `architecture.md` yet:
+
+| File | Has | Came from |
+| --- | --- | --- |
+| `links.py` | The links, subtitles and audio track that VLC gets | `player.py` |
+| `stremio.py` | Stremio as a program: finding and starting it | `follow.py` |
+| `page.py` | The connection to Stremio's page | `follow.py` |
+| `window.py`, `share.py` | Routes of the window, and of the video for VLC | `server.py` |
+
+The routes of phones are in `phone.py` and those of the cast menu in `dlna.py`. `server.py` puts them together and guards them.
 
 ## Rules from the owner
 
@@ -40,13 +69,17 @@ py -3.12 -m venv .venv
 .venv\Scripts\python build.py
 ```
 
+`tests/run.py` runs all tests side by side, in about a minute. While working, give it a part of a name: `tests\run.py test_situation`, or `tests\run.py FromStremio.test_next_episode`. There is no linter.
+
+The automatic tests don't cover `page.py`, and only try `bridge.js` outside Stremio. After a change in either, also run `tests\real_stremio.py`. It opens the real Stremio on this PC and closes it again, so Stremio has to be closed first.
+
 `tests/measure.py` plays, skips and switches on `tests/fake_vlc.py`, the stand-in for VLC, and shows how long each step takes. The owner starts the app with `app\main.py`; an agent does not (rule 11).
 
 Every test file imports `only_this_pc` first. It refuses every connection that leaves this PC and every search for Apple TVs, and uses an empty settings file. Never work around it.
 
 ## Releases
 
-`app/version.py` holds the version. A push to `main` runs the tests, builds the .exe and starts it. If that version has no release yet, it makes a **draft** with the text from `CHANGELOG.md`. The owner publishes it on the Releases page.
+`app/version.py` holds the version. A push to `main` runs the tests, builds the .exe and starts it. If that version has no release yet, it makes a **draft** with the text from `CHANGELOG.md`. The owner publishes it on the Releases page. A pull request is tested and built too, but makes no release. A push to another branch builds nothing.
 
 - Change `VERSION` only when everything is finished, in the last commit.
 - A published version can't be changed any more (immutable releases). A fix needs a new number.

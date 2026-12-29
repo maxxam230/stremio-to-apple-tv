@@ -357,6 +357,14 @@ class Phone(unittest.IsolatedAsyncioTestCase):
         self.manager.phones.codes[code] = 0
         self.assertEqual((await self.ask(f"/phone/pair/{code}", {}))[0], 403)
 
+    async def test_the_files_of_the_page(self):
+        _, key = await self.pair()
+        for at in ("/", f"/phone/{key}/"):
+            for name, kind in (("window.css", "text/css"), ("window.js", "text/javascript"), ("icons.js", "text/javascript")):
+                async with self.session.get(self.home + at + name) as r:
+                    self.assertEqual((r.status, r.content_type, r.headers["Cache-Control"]), (200, kind, "no-store"))
+        self.assertEqual((await self.ask("/phone/unknown/window.js"))[0], 403)
+
     async def test_only_what_a_phone_may_do(self):
         _, key = await self.pair()
         self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": "pause"}))[0], 409)  # allowed, but there is no TV
@@ -421,10 +429,10 @@ class Config(unittest.TestCase):
 
 
 class Window(unittest.TestCase):
-    page = (Path(__file__).parent.parent / "app" / "window.html").read_text("utf-8")
+    page = "".join((Path(__file__).parent.parent / "app" / name).read_text("utf-8") for name in ("window.html", "window.css", "window.js"))
 
     def test_the_line_lets_the_mouse_through_to_the_slider(self):
-        self.assertRegex(self.page, r"\.track\{[^}]*pointer-events:none")
+        self.assertRegex(self.page, r"\.track \{[^}]*pointer-events: none")
 
     def test_no_volume(self):
         self.assertNotRegex(self.page, r"(?i)volume|id=\"(up|down)\"|\.vol\b|ArrowUp")

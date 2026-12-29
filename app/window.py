@@ -11,8 +11,20 @@ from controls import LaptopWins
 HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
 
 
-async def page(_request):
-    return web.FileResponse(resource("window.html"), headers=HEADERS)
+# The page loads the other files by their name alone. So a phone gets them at its own address, which only it knows.
+KINDS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript"}
+
+
+def send(name):
+    """Gives a file of the page. Its type is written out, because Windows can have another one in its registry."""
+    async def answer(_request):
+        return web.FileResponse(resource(name), headers={**HEADERS, "Content-Type": KINDS[resource(name).suffix] + "; charset=utf-8"})
+    return answer
+
+
+def pages(at):
+    """The routes of the page itself, below the given address."""
+    return [web.get(at, send("window.html")), *(web.get(at + name, send(name)) for name in ("window.css", "window.js", "icons.js"))]
 
 
 async def begin(request):
@@ -97,4 +109,4 @@ def routes(manager):
         except Exception as e:
             return web.json_response({"error": without_links(e) or type(e).__name__}, status=502)
 
-    return [web.get("/", page), web.get("/window", tell), web.get("/status", status), web.post("/controls/do", do), web.post("/manage", manage)]
+    return [*pages("/"), web.get("/window", tell), web.get("/status", status), web.post("/controls/do", do), web.post("/manage", manage)]

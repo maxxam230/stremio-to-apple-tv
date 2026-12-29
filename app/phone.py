@@ -121,7 +121,7 @@ class Phones:
     def routes(self):
         return [web.get("/phone/ping", self.ping), web.get("/phone/icon.png", self.icon), web.get("/icon.png", self.icon),
                 web.get("/phone/pair/{code}", self.pair_page), web.post("/phone/pair/{code}", self.pair),
-                web.get("/phone/{key}/", window.page), web.get("/phone/{key}/window", self.tell), web.post("/phone/{key}/controls/do", self.do),
+                *window.pages("/phone/{key}/"), web.get("/phone/{key}/window", self.tell), web.post("/phone/{key}/controls/do", self.do),
                 web.post("/phone/{key}/target", self.target), web.get("/phone/{key}/picture/{name}", self.show_picture)]
 
     async def ping(self, _request):
