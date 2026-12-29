@@ -1,6 +1,7 @@
 """Checks the parts that must never go wrong: updates and keeping private links out of the log."""
 import asyncio
 import hashlib
+import ipaddress
 import json
 import sys
 import tempfile
@@ -11,11 +12,15 @@ from unittest import mock
 import aiohttp
 from aiohttp import web
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent / "app"))
 import logging
 logging.disable(logging.CRITICAL)
-import helper  # noqa: E402
+import base  # noqa: E402
+import main  # noqa: E402
+import manager  # noqa: E402
 import media  # noqa: E402
+import player  # noqa: E402
+import server  # noqa: E402
 import update  # noqa: E402
 
 
@@ -105,13 +110,13 @@ class Log(unittest.TestCase):
     def test_links_stay_out(self):
         for text in ("404, message='Not Found', url='https://addon.example/realdebrid=SECRETKEY/x.mkv'", "http://127.0.0.1:11470/hlsv2/a?mediaURL=https%3A%2F%2Fa%2FSECRETKEY",
                      "cannot open /realdebrid=SECRETKEY/video/file.mkv", "magnet:?xt=urn:btih:SECRETKEY", "a.example/resolve/realdebrid/SECRETKEY/1"):
-            helper.log("test:", text)
-            self.assertNotIn("SECRETKEY", helper.RECENT[-1])
-            self.assertIn("(link)", helper.RECENT[-1])
+            base.log("test:", text)
+            self.assertNotIn("SECRETKEY", base.RECENT[-1])
+            self.assertIn("(link)", base.RECENT[-1])
 
     def test_other_text_stays(self):
         text = "TV: playing after 1.2s (converted by Stremio), 24/7 and/or 50%"
-        self.assertEqual(helper.without_links(text), text)
+        self.assertEqual(base.without_links(text), text)
 
 
 def mkv(*defaults):
@@ -167,9 +172,9 @@ class Media(unittest.IsolatedAsyncioTestCase):
     async def test_subtitles_are_complete(self):
         text = "\n".join(f"{i}\n00:{i // 60:02}:{i % 60:02},000 --> 00:{i // 60:02}:{i % 60:02},900\nLine {i}\n" for i in range(1, 3000))
         self.files["/s.srt"] = text.encode()
-        player = helper.Player(self.session, {"id": "x", "name": "TV", "identifier": "i", "address": "127.0.0.1"})
-        await player.subtitles(self.address + "/s.srt", 0)
-        self.assertEqual(list(player.shared.values())[-1], text.encode())
+        tv = player.Player(self.session, {"id": "x", "name": "TV", "identifier": "i", "address": "127.0.0.1"})
+        await tv.subtitles(self.address + "/s.srt", 0)
+        self.assertEqual(list(tv.shared.values())[-1], text.encode())
 
     async def test_audio_tracks(self):
         for defaults, other in (((None, None), False), ((0, 1), True), ((1, 0), False), ((0, 0), False), ((0, None), True), ((1,), False)):
@@ -209,17 +214,17 @@ class Phone(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        for change in (mock.patch.object(helper, "CONFIG_FILE", Path(folder.name) / "c.json"), mock.patch.object(helper, "CONFIG", {"tvs": []})):
+        for change in (mock.patch.object(base, "CONFIG_FILE", Path(folder.name) / "c.json"), mock.patch.object(base, "CONFIG", {"tvs": []})):
             change.start()
             self.addCleanup(change.stop)
         self.session = aiohttp.ClientSession()
-        self.manager = helper.Manager(self.session)
-        self.runner = web.AppRunner(helper.make_app(self.manager))
+        self.manager = manager.Manager(self.session)
+        self.runner = web.AppRunner(server.make_app(self.manager))
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
-        change = mock.patch.object(helper, "PORT", port)
+        change = mock.patch.object(base, "PORT", port)
         change.start()
         self.addCleanup(change.stop)
         self.home = f"http://127.0.0.1:{port}"
@@ -244,16 +249,16 @@ class Phone(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.ask(f"/phone/pair/{code}", {}))[0], 403)  # works once
         self.assertEqual((await self.ask("/phone/wrong/"))[0], 403)
         self.assertEqual((await self.ask("/phone/pair/wrong", {}))[0], 403)
-        self.assertNotIn(key, helper.CONFIG_FILE.read_text())
+        self.assertNotIn(key, base.CONFIG_FILE.read_text())
         _, second = await self.pair("Android")
-        self.assertEqual([p["name"] for p in helper.CONFIG["phones"]], ["iPhone", "Android phone"])
-        await self.manager.phones.remove(helper.CONFIG["phones"][0]["id"])
+        self.assertEqual([p["name"] for p in base.CONFIG["phones"]], ["iPhone", "Android phone"])
+        await self.manager.phones.remove(base.CONFIG["phones"][0]["id"])
         self.assertEqual([(await self.ask(f"/phone/{k}/"))[0] for k in (key, second)], [403, 200])
 
     async def test_window_size(self):
         await self.manager.resize(1400, 90, False)
         await self.manager.resize(1920, 1040, True)
-        self.assertEqual(helper.CONFIG["window"], {"big": True, "width": 1400, "height": 560})
+        self.assertEqual(base.CONFIG["window"], {"big": True, "width": 1400, "height": 560})
 
     async def test_code_expires(self):
         code = (await self.manager.phones.invite())["link"].rsplit("/", 1)[1]
@@ -271,9 +276,9 @@ class Phone(unittest.IsolatedAsyncioTestCase):
     async def test_only_from_home(self):
         _, key = await self.pair()
         self.assertEqual((await self.ask(f"/phone/{key}/", Host="evil.example"))[0], 403)
-        network = helper.ipaddress.ip_interface("192.0.2.1/24")
-        inside = helper.ipaddress.ip_interface("10.1.2.3/24")
-        with mock.patch.object(helper, "networks", lambda: [network, inside]):
+        network = ipaddress.ip_interface("192.0.2.1/24")
+        inside = ipaddress.ip_interface("10.1.2.3/24")
+        with mock.patch.object(base, "networks", lambda: [network, inside]):
             for address, good in (("10.1.2.9", True), ("10.1.3.9", False), ("8.8.8.8", False), ("192.168.1.2", False), ("x", False)):
                 self.assertEqual(self.manager.phones.at_home(address), good, address)
         with mock.patch.object(self.manager.phones, "at_home", lambda address: False):
@@ -301,11 +306,11 @@ class Phone(unittest.IsolatedAsyncioTestCase):
 
 class Config(unittest.TestCase):
     def test_save_and_damaged_file(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(helper, "CONFIG_FILE", Path(folder) / "c.json"), mock.patch.object(helper, "CONFIG", {"tvs": [1]}):
-            helper.save_config()
-            self.assertEqual(helper.load_config(), {"tvs": [1]})
-            helper.CONFIG_FILE.write_text('{"tvs": [')
-            self.assertEqual(helper.load_config(), {"tvs": []})
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(base, "CONFIG_FILE", Path(folder) / "c.json"), mock.patch.object(base, "CONFIG", {"tvs": [1]}):
+            base.save_config()
+            self.assertEqual(base.load_config(), {"tvs": [1]})
+            base.CONFIG_FILE.write_text('{"tvs": [')
+            self.assertEqual(base.load_config(), {"tvs": []})
             self.assertEqual((Path(folder) / "c.damaged").read_text(), '{"tvs": [')
 
 
@@ -316,12 +321,12 @@ class Port(unittest.TestCase):
             other.bind(("127.0.0.1", 0))
             other.listen()
             other.settimeout(0.1)
-            with mock.patch.object(helper, "PORT", other.getsockname()[1]), mock.patch.object(helper, "is_this_app", lambda port: False):
-                port, already_open = helper.choose_port()
-                self.assertNotEqual(port, helper.PORT)
+            with mock.patch.object(base, "PORT", other.getsockname()[1]), mock.patch.object(main, "is_this_app", lambda port: False):
+                port, already_open = main.choose_port()
+                self.assertNotEqual(port, base.PORT)
                 self.assertFalse(already_open)
-            with mock.patch.object(helper, "PORT", other.getsockname()[1]), mock.patch.object(helper, "is_this_app", lambda port: port == helper.PORT):
-                self.assertEqual(helper.choose_port(), (helper.PORT, True))
+            with mock.patch.object(base, "PORT", other.getsockname()[1]), mock.patch.object(main, "is_this_app", lambda port: port == base.PORT):
+                self.assertEqual(main.choose_port(), (base.PORT, True))
 
 
 if __name__ == "__main__":

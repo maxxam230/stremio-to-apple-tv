@@ -3,3 +3,4 @@ build/
 dist/
 stremio-appletv.json
 *.log
+.venv/

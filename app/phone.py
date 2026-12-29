@@ -10,13 +10,14 @@ import ipaddress
 import re
 import secrets
 import socket
-import sys
 import time
 
 import aiohttp
 import segno
 from aiohttp import web
 from zeroconf.asyncio import AsyncServiceInfo
+
+import base
 
 CODE_LIFE = 600
 MAX_PICTURE = 8 * 1024 * 1024
@@ -36,10 +37,6 @@ fetch(location.pathname, { method: 'POST' }).then(r => r.ok ? r.json() : Promise
 </script></body></html>"""
 
 
-def helper():
-    return sys.modules.get("helper") or sys.modules["__main__"]
-
-
 def fingerprint(key):
     return hashlib.sha256(key.encode()).hexdigest()
 
@@ -57,7 +54,7 @@ class Phones:
 
     @property
     def paired(self):
-        return helper().CONFIG.setdefault("phones", [])  # each: id, name, key (its fingerprint)
+        return base.CONFIG.setdefault("phones", [])  # each: id, name, key (its fingerprint)
 
     # -- who may come in ---------------------------------------------------------
     def at_home(self, address):
@@ -66,12 +63,12 @@ class Phones:
             ip = ipaddress.ip_address(address)
         except ValueError:
             return False
-        return ip.is_loopback or (ip.is_private and any(ip in net.network for net in helper().networks()))
+        return ip.is_loopback or (ip.is_private and any(ip in net.network for net in base.networks()))
 
     def host_is_right(self, host):
         """Stops other websites from reaching this through a name of their own."""
         name, _, port = host.rpartition(":")
-        return port == str(helper().PORT) and (name in helper().own_addresses() or name.lower() == self.name)
+        return port == str(base.PORT) and (name in base.own_addresses() or name.lower() == self.name)
 
     def phone_of(self, key):
         mark = fingerprint(key)
@@ -80,20 +77,20 @@ class Phones:
     # -- the PC's own name on the network ----------------------------------------
     @property
     def name(self):
-        config = helper().CONFIG
+        config = base.CONFIG
         if not config.get("pc"):
             config["pc"] = secrets.token_hex(3)
-            helper().save_config()
+            base.save_config()
         return f"stremio-{config['pc']}.local"
 
     async def announce(self, zc):
         try:
-            addresses = [str(n.ip) for n in helper().networks()]
-            self.service = AsyncServiceInfo("_stremio-remote._tcp.local.", f"{self.name[:-6]}._stremio-remote._tcp.local.", port=helper().PORT,
+            addresses = [str(n.ip) for n in base.networks()]
+            self.service = AsyncServiceInfo("_stremio-remote._tcp.local.", f"{self.name[:-6]}._stremio-remote._tcp.local.", port=base.PORT,
                                             addresses=[socket.inet_aton(a) for a in addresses], server=self.name + ".")
             await zc.async_register_service(self.service)
         except Exception as e:  # then phones use the address
-            helper().log("Phones: could not announce this PC's name:", e or type(e).__name__)
+            base.log("Phones: could not announce this PC's name:", e or type(e).__name__)
 
     # -- pairing -------------------------------------------------------------------
     async def invite(self):
@@ -101,7 +98,7 @@ class Phones:
         now, code = time.monotonic(), secrets.token_urlsafe(16)
         self.codes = {code: now + CODE_LIFE}  # a new code replaces the one before
         player = self.manager.follower.target_player()
-        link = f"http://{helper().address_for(player.remote.host if player else '')}:{helper().PORT}/phone/pair/{code}"
+        link = f"http://{base.address_for(player.remote.host if player else '')}:{base.PORT}/phone/pair/{code}"
         out = io.BytesIO()
         segno.make(link, error="m", micro=False).save(out, kind="svg", xmldecl=False, svgns=True, scale=1, border=4, omitsize=True, dark="#110d1b", light="#fff")
         return {"svg": out.getvalue().decode(), "link": link}
@@ -110,15 +107,15 @@ class Phones:
         self.codes = {}
 
     async def remove(self, id):
-        helper().CONFIG["phones"] = [p for p in self.paired if p["id"] != id]
-        helper().save_config()
+        base.CONFIG["phones"] = [p for p in self.paired if p["id"] != id]
+        base.save_config()
 
     # -- pages -----------------------------------------------------------------------
     async def ping(self, _request):
         return web.Response(text="ok", headers={"Access-Control-Allow-Origin": "*"})
 
     async def icon(self, _request):
-        return web.FileResponse(helper().resource("icon.png"))
+        return web.FileResponse(base.resource("icon.png"))
 
     async def pair_page(self, _request):
         return web.Response(text=PAIR_PAGE, content_type="text/html", headers=HEADERS)
@@ -132,9 +129,9 @@ class Phones:
         key = secrets.token_urlsafe(24)
         phone = {"id": secrets.token_hex(6), "name": f"{kind} {max(numbers) + 1}" if numbers else kind, "key": fingerprint(key)}
         self.paired.append(phone)
-        helper().save_config()
-        helper().log("Phones:", phone["name"], "connected")
-        return web.json_response({"key": key, "name": f"http://{self.name}:{helper().PORT}"}, headers=HEADERS)
+        base.save_config()
+        base.log("Phones:", phone["name"], "connected")
+        return web.json_response({"key": key, "name": f"http://{self.name}:{base.PORT}"}, headers=HEADERS)
 
     def picture(self, link):
         if not re.match(r"https?://", link or "", re.I):
@@ -176,7 +173,7 @@ class Phones:
             if now["choices"]:
                 c = now["choices"]
                 now["choices"] = {**c, "sub": c["sub"] and short(c["sub"]),
-                                  "subs": [{"id": short(t["id"]), "lang": t["lang"], "label": helper().without_links(t["label"]), "origin": helper().without_links(t["origin"])} for t in c["subs"]]}
+                                  "subs": [{"id": short(t["id"]), "lang": t["lang"], "label": base.without_links(t["label"]), "origin": base.without_links(t["origin"])} for t in c["subs"]]}
         return {"phone": True, "stremio": full["stremio"], "target": full["target"], "now": now, "note": full["note"], "version": full["version"], "updating": None, "update": None,
                 "found": [], "phones": [], "tvs": full["tvs"]}
 

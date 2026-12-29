@@ -23,16 +23,20 @@ A phone only gets in with its own key, which it gets by scanning the QR code, an
 
 The app collects nothing. Your Apple TVs and their pairing keys stay in `%APPDATA%\stremio-appletv.json` on your PC. Don't share that file.
 
+## The code
+
+The repository opens as an IntelliJ IDEA project: see [docs/intellij.md](docs/intellij.md).
+
 ## Build it yourself
 
 On Windows with Python 3.12:
 
 ```
 python -m pip install --no-deps --only-binary :all: -r requirements.txt
-python -m unittest discover tests
+python -m unittest discover -s tests
 python build.py
 ```
 
-A new version: change `version.py` and describe it in `CHANGELOG.md`. GitHub then builds a draft release, which only goes out once it is published.
+A new version: change `app/version.py` and describe it in `CHANGELOG.md`. GitHub then builds a draft release, which only goes out once it is published.
 
 Not made by or connected to Stremio, VideoLAN or Apple.

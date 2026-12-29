@@ -1,5 +1,5 @@
 name: Build
-# Every change is tested and built. When version.py has a version that isn't released yet, this also makes
+# Every change is tested and built. When app/version.py has a version that isn't released yet, this also makes
 # a draft release of it, which only becomes public when the owner publishes it.
 on:
   push:
@@ -39,7 +39,7 @@ jobs:
           }
           if (-not $ok) { throw "The program did not start" }
           $s.log
-          $version = (Select-String -Path version.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
+          $version = (Select-String -Path app\version.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
           if ($s.version -ne $version) { throw "Wrong version: $($s.version)" }
           if ((Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing).Content -notmatch "Stremio to Apple TV") { throw "The window is missing" }
           taskkill /PID $app.Id /T /F
@@ -49,7 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(tr -d '\r' < version.py | sed -n 's/^VERSION = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p')
+          version=$(tr -d '\r' < app/version.py | sed -n 's/^VERSION = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p')
           test -n "$version" || { echo "version.py has no version"; exit 1; }
           drafts=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"v$version\") | \"\(.draft) \(.id)\"")
           if echo "$drafts" | grep -q "^false"; then echo "$version is already released"; exit 0; fi

@@ -17,16 +17,14 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 import psutil
 
+import base
+
 SERVER = "http://127.0.0.1:11470"
 APP_NAMES = ("stremio-shell-ng.exe", "stremio.exe")
 
 
-def app():
-    return sys.modules.get("helper") or sys.modules["__main__"]
-
-
 def log(*parts):
-    app().log("Stremio:", *parts)
+    base.log("Stremio:", *parts)
 
 
 def running():
@@ -57,9 +55,9 @@ def installed():
                 m = re.match(r'"([^"]+\.exe)"|(\S+\.exe)', command, re.I)
                 if m:
                     places.append(Path(m[1] or m[2]))
-    for base in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
-        if os.environ.get(base):
-            folder = Path(os.environ[base]) / ("Programs" if base == "LOCALAPPDATA" else "") / "Stremio"
+    for place in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+        if os.environ.get(place):
+            folder = Path(os.environ[place]) / ("Programs" if place == "LOCALAPPDATA" else "") / "Stremio"
             places += [folder / name for name in APP_NAMES]
     return next((p for p in places if p.name.lower() in APP_NAMES and p.exists()), None)
 
@@ -111,7 +109,7 @@ class Follower:
 
     @property
     def config(self):
-        return app().CONFIG
+        return base.CONFIG
 
     # -- which TV --------------------------------------------------------------
     @property
@@ -126,7 +124,7 @@ class Follower:
     async def choose(self, id):
         before, came = self.player, self.target
         self.config["target"] = id
-        app().save_config()
+        base.save_config()
         if self.on and not self.session and came == "pc" and id != "pc":
             await self.js("window.__tv && window.__tv.state({on: true, id: null, move: true})")
             return
@@ -162,7 +160,7 @@ class Follower:
             start(exe, self.config["stremio_port"])
 
         self.config["stremio_port"] = free_port()
-        app().save_config()
+        base.save_config()
         log("starting")
         await asyncio.to_thread(restart)
 
@@ -243,7 +241,7 @@ class Follower:
 
     async def set_up(self):
         try:
-            script = app().resource("bridge.js").read_text("utf-8")
+            script = base.resource("bridge.js").read_text("utf-8")
             await self.ask("Runtime.enable")
             await self.ask("Page.enable")
             await self.ask("Runtime.addBinding", name="tvSend")

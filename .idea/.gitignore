@@ -1,0 +1,8 @@
+# Personal IntelliJ settings stay on your own computer
+/workspace.xml
+/shelf/
+/usage.statistics.xml
+/dataSources*
+/httpRequests/
+/copilot*
+/AugmentWebviewStateStore.xml
