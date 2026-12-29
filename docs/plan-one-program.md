@@ -72,23 +72,46 @@ In the real Stremio (`tests/real_stremio.py`, on "This PC"):
 - [ ] Whether Stremio's own background picture can show during a TV video. It exists, but is only drawn until the video is loaded.
 - [ ] Write down here what was found. If the picture can't sit under the bar, leave it out and keep the text and buttons.
 
+### Where everything of our window goes
+
+Checked in the code of 1.2.2.
+
+| In our window now | After step 2 |
+| --- | --- |
+| Which TV, or this PC | The TV switch |
+| What is going on, and the button to fix it | The panel. Without a video: the TV switch gets a dot, and its menu shows the line and the button. |
+| Title, episode, picture | The panel |
+| Back and forward 30 seconds | The panel, and the arrow keys |
+| Play, pause, time bar, next episode | Stremio |
+| Stop | Leaving the video in Stremio, as now |
+| Audio track | Stremio's menu. It gets the tracks from the app, and a choice there goes to the TV. |
+| Subtitles from add-ons, and their timing | Stremio's menu. The app follows the choice and the delay. |
+| Sound but no picture? Start again | The menu of the TV switch, and still under Help |
+| Apple TVs and pairing, phones, updates, help, copy text | Our window, through "Apple TV settings" |
+| Full screen | Stremio's own button |
+
+**Subtitles inside the video file:** Stremio's menu doesn't show them during a video on the TV, because `bridge.js` only passes on audio tracks. Our window can't choose them now either, so nothing gets lost: they stay for the TV remote. The size, colour and place of subtitles in Stremio's menu also do nothing on the TV. Say both in `README.txt`.
+
+- [ ] Before taking our own controls away, check in the real Stremio with the stand-in for VLC that its menus really change the audio track, the subtitles, "off" and the timing.
+
 ### Build
 
 - [ ] **`panel.js`**, a new file next to `bridge.js`, also in `build.py`. It is separate, so that an error in it can't stop the video. It sits in a shadow root, only adds its own layer and never changes Stremio's elements.
-- [ ] **The TV button**, at the top right next to the full screen button: "This PC" or the name of the TV. It opens a menu with this PC, every Apple TV and "Apple TV settings". Not at the bottom, because Stremio shows its own notices there.
-- [ ] **The panel** in the player, only while a video is on a TV: the message, title, episode, 30 seconds back and forward, the TV choice and the settings. With a problem: one line and one button. No play, bar, volume, subtitles or audio, because Stremio's own already control the TV.
+- [ ] **The TV switch** is on every page of Stremio, also in the player, and also while a film plays on this PC. Always at the top right, next to the full screen button. It shows "This PC" or the name of the TV. Its menu: this PC, every Apple TV, "No picture? Start again" (only during a video on a TV) and "Apple TV settings". In the player it hides and shows together with Stremio's own bars. Not at the bottom, because Stremio shows its own notices there.
+- [ ] **The panel** in the player, only while a video is on a TV: the message ("Playing on ..."), title, episode, and 30 seconds back and forward. With a problem: one line and one button. The owner wants it clean: **no play button, time bar, volume, subtitles or audio of our own**, because Stremio's do that already.
 - [ ] Colours come from Stremio's own variables, such as `--accent-color` and `--modal-background-color`, with the normal colours as a fallback (`#7b5bf5`, `#0c0b11`, `#1a173e`). Stremio has themes and changes its look with the season.
-- [ ] Texts come from `situation.message`, and commands go through `Controls.do`, `Follower.choose` and the button of the message. Don't write a second version of any of them. The page may send only: a TV that exists, skip, the button of the current message, and "open the settings". Show titles and names with `textContent`.
+- [ ] Texts come from `situation.message`, and commands go through `Controls.do`, `Follower.choose` and the button of the message. Don't write a second version of any of them. The page may send only: a TV that exists, "This PC", skip, start again, the button of the current message, and "open the settings". Show titles and names with `textContent`.
 - [ ] The space bar and arrow keys keep working after a click on our buttons, and full screen too.
 - [ ] If the panel can't be placed, log it once and open our own window. The video goes on.
 - [ ] **One icon.** Opening the app opens Stremio. If Stremio was already open without the link, our window asks once to restart it, as now.
 - [ ] **Closing together.** `main.serve` now stops when its window has been gone for 4 seconds. It has to follow Stremio instead: when Stremio closes, stop the video, close VLC and stop. A link that drops, or Stremio restarting for its own update, must not stop the app. `Follower.look` already waits 10 seconds for that during a video.
-- [ ] **Our window** opens for: no Apple TV yet, Stremio that isn't found, doesn't start or can't be linked, an update that is ready while nothing plays, and "Apple TV settings". The full controls stay there as a backup. Give it Stremio's colours. The phone uses the same page.
+- [ ] **Our window** opens for: no Apple TV yet, Stremio that isn't found, doesn't start or can't be linked, an update that is ready while nothing plays, and "Apple TV settings". It loses the time bar, subtitles, audio and the next episode. Only when a video plays without the link, through Stremio's cast button, it still shows the title with pause and stop. Give it Stremio's colours.
+- [ ] **The phone page keeps everything it has**, also its bar, subtitles and audio. It shares its page with the window now, so step 0 has to split them in such a way that the shared parts exist once.
 - [ ] Opening the app twice brings Stremio to the front.
 
-*Tests:* no panel without a video on a TV; a panel that throws leaves the video alone; a title with HTML shows as plain text; an unknown command is refused; closing Stremio stops everything; a short loss of the link and minimizing don't.
+*Tests:* the TV switch is there on every page, and stays after going to another page; no panel without a video on a TV; a panel that throws leaves the video alone; a title with HTML shows as plain text; an unknown command is refused; closing Stremio stops everything; a short loss of the link and minimizing don't.
 
-**The owner checks:** open one icon. Pick the TV in Stremio, play, skip, full screen, open a menu of Stremio over the panel. Close Stremio: the video stops, VLC closes and nothing keeps running.
+**The owner checks:** open one icon. Switch to the TV from the home page and from the player. Play, skip, full screen, another language, other subtitles. Close Stremio: the video stops, VLC closes and nothing keeps running.
 
 ## Step 3: an installer, and Stremio's own icon
 
@@ -153,5 +176,6 @@ The owner doesn't want a second icon. Stremio can't load our controls by itself,
 
 - Everything about Stremio's page was read in the web version on 29 December 2026, not in the Windows app.
 - What closing Stremio does on Windows.
+- Whether every page of Stremio has room at the top right.
 - What an update of Stremio does to its shortcuts, whether a pinned icon can be changed, and how much slower Stremio opens.
 - Whether the Windows firewall asks again.
