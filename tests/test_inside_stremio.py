@@ -171,6 +171,13 @@ class Closing(FromStremio):
             s.follower.state = state
             self.assertEqual(s.manager.needs_window(), "")
 
+    async def test_our_window_waits_after_the_link_is_lost(self):
+        s = await self.linked(["stremio"])  # it is closing, but still there for a moment
+        s.follower.on, s.follower.state, s.follower.dropped = False, "restart", time.monotonic()
+        self.assertEqual(s.manager.needs_window(), "")
+        s.follower.dropped -= 7
+        self.assertEqual(s.manager.needs_window(), "restart")
+
     async def test_only_the_link_drops(self):
         s = await self.linked(["stremio"])
         s.follower.on, s.follower.dropped = False, time.monotonic()

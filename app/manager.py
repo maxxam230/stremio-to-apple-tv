@@ -157,8 +157,8 @@ class Manager:
     def needs_window(self):
         """Why our own window has to open by itself, or nothing."""
         f = self.follower
-        if f.away:
-            return ""  # Stremio was closed, so everything is about to close
+        if f.away or time.monotonic() - f.dropped < 6:
+            return ""  # Stremio was closed or is just closing, so everything closes in a moment
         if not self.players:
             return "tvs"
         if f.state in ("restart", "failed", "unsupported", "missing", "closed"):
