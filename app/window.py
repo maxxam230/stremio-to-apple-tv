@@ -1,0 +1,100 @@
+"""The app's own window: its page, what it shows, and its buttons. The phones use the same page and the same parts."""
+import asyncio
+import json
+import time
+
+from aiohttp import web
+
+from base import log, resource, without_links
+from controls import LaptopWins
+
+HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
+
+
+async def page(_request):
+    return web.FileResponse(resource("window.html"), headers=HEADERS)
+
+
+async def begin(request):
+    """The answer to a page that wants to hear what goes on. It stays open for as long as the page exists."""
+    response = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store"})
+    await response.prepare(request)
+    return response
+
+
+async def keep_telling(response, look, pause):
+    """Send the status whenever it changes. Look gives it, or None when this page may not see it any more."""
+    try:
+        shown, at, sent = None, 0, 0.0
+        while True:
+            status = look()
+            if status is None:
+                return response
+            # The page counts the seconds itself, so the time alone is only sent when it isn't where the page thinks.
+            now, clock_time = status["now"], time.monotonic()
+            place = now.pop("time") if now else 0
+            text = json.dumps(status)
+            expected = at + (clock_time - sent) * 1000 * bool(now and now["state"] == "playing")
+            if text != shown or abs(place - expected) > 400 or clock_time - sent > 5:
+                shown, at, sent = text, place, clock_time
+                if now:
+                    now["time"] = place
+                await response.write(b"data: " + json.dumps(status).encode() + b"\n\n")
+            await asyncio.sleep(pause)
+    except (ConnectionError, asyncio.CancelledError):
+        return response
+
+
+async def command(manager, body, source):
+    """Do what a button on the page asks for. The answer says where the video really is, so that the bar is right."""
+    player = manager.player(body["tv"]) if body.get("tv") else manager.controls.player()
+    if player is None:
+        raise web.HTTPConflict()
+    try:
+        await manager.controls.do(body.get("do"), next((body[k] for k in ("by", "to", "value") if k in body), None), player, source=source)
+    except LaptopWins as e:
+        return web.json_response({"error": str(e), "time": int(player.place())}, status=409)
+    except Exception as e:
+        log("Controls:", e or type(e).__name__)
+        return web.json_response({"error": without_links(e), "time": int(player.place())}, status=502)
+    return web.json_response({"time": int(player.place())})
+
+
+def routes(manager):
+    """What only the window on this PC may ask."""
+    def look():
+        status = manager.status()
+        status.pop("log")  # it is long, so the window asks for it when someone wants to see it
+        return status
+
+    async def tell(request):
+        """The app also uses this connection to see that its window is open."""
+        response = await begin(request)
+        manager.windows += 1
+        manager.seen_window = True
+        try:
+            return await keep_telling(response, look, 0.1)
+        finally:
+            manager.windows -= 1
+
+    async def do(request):
+        return await command(manager, await request.json(), "laptop")
+
+    async def status(_request):
+        return web.json_response(manager.status(), headers={"Cache-Control": "no-store"})
+
+    async def manage(request):
+        """Everything that isn't a command for the video: the Apple TVs, phones, updates and Stremio."""
+        body = await request.json()
+        do = {"scan": manager.scan, "pair": manager.pair, "code": manager.code, "cancel": manager.cancel, "remove": manager.remove,
+              "stremio": manager.follower.launch, "retry": manager.retry, "close_other": manager.close_other, "target": manager.follower.choose,
+              "update": manager.updates.install, "ignore_update": manager.updates.ignore, "look": manager.updates.look, "resize": manager.resize,
+              "invite": manager.phones.invite, "cancel_invite": manager.phones.cancel_invite, "remove_phone": manager.phones.remove}.get(body.pop("do", None))
+        if do is None:
+            raise web.HTTPNotFound()
+        try:
+            return web.json_response(await do(**body) or {})
+        except Exception as e:
+            return web.json_response({"error": without_links(e) or type(e).__name__}, status=502)
+
+    return [web.get("/", page), web.get("/window", tell), web.get("/status", status), web.post("/controls/do", do), web.post("/manage", manage)]

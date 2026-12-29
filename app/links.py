@@ -105,11 +105,9 @@ class Links:
         """Fetch subtitles, turn them into UTF-8, apply Stremio's delay and serve them from here."""
         async with media.fetch(self.session, url, timeout=aiohttp.ClientTimeout(total=8)) as r:
             r.raise_for_status()
-            raw = b""
-            async for part in r.content.iter_chunked(65536):
-                raw += part
-                if len(raw) > 5_000_000:
-                    raise RuntimeError("Subtitle file is too big")
+            raw = await media.read_all(r, 5_000_000)
+        if raw is None:
+            raise RuntimeError("Subtitle file is too big")
         for encoding in ("utf-8-sig", "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "cp1252", "latin-1"):
             try:
                 text = raw.decode(encoding)

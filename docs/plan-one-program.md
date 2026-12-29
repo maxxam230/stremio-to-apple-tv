@@ -36,7 +36,7 @@ The owner wants code that is split into clear parts and documented in full, so t
 | `window.html`: 41 KB in 346 lines | Styles, page and code in one file, with very long lines. Step 2 needs its colours and icons too. | `window.html`, `window.css` and `window.js`, with one instruction per line, and the icons in one place. Still no framework. Mind the phone page: it has its own addresses and only gets what it may see. |
 | `tests/test_playing.py`: 1064 lines | Hard to find a test | One file per subject: starting, skipping, audio and subtitles, stopping, who is in charge |
 
-- [ ] First run all tests and `tests/measure.py`, and write the results here.
+- [x] First run all tests and `tests/measure.py`, and write the results here. See "Where step 0 stands".
 - [ ] Only move and rename. No new behaviour, no other timing, no fixes on the way: write those down for later. One commit per row of the table, with all tests passing after each one.
 - [ ] Leave `vlc.py` and `appletv.py` alone. They are long but do one thing, and their order and timing were found on a real Apple TV.
 - [ ] New files go into `build.py` where needed. The .exe has to start in the build.
@@ -47,6 +47,36 @@ The owner wants code that is split into clear parts and documented in full, so t
 - [ ] Run the tests and `measure.py` again. The times may not be slower.
 
 *Done when:* the same tests pass, the .exe starts, and no file mixes the jobs in the table. Then the owner uses the app for an evening before step 1 is released: moving code can break what only a real TV shows.
+
+### Where step 0 stands
+
+Work is on the branch `one-program-step-0`, not on `main`. The owner asked for step 0 only, and wants to say yes before anything goes further.
+
+**Before (version 1.2.2):** 149 tests OK in 59 s, `bridge_test.js` OK. `measure.py`, normal: first start 1.4 s, four skips 0.8, audio 4.2, next episode 2.3, stop 1.5. VLC quits on a skip: skips 6.1, audio 4.4. Menu does nothing: audio 9.2, next 7.1, stop 5.3.
+
+| Part | State |
+| --- | --- |
+| 1. `player.py` | Done, 149 tests OK. New: `links.py` (`Links`, `Video`, `from_cast`, `converted_link`). `_show` is short steps now. |
+| 2. `follow.py` | Done, 149 tests OK. New: `stremio.py` (the program) and `page.py` (`Page`, the connection). |
+| 3. `server.py` | Done, 149 tests OK. New: `window.py` and `share.py`. The routes of phones are in `phone.py`, those of the cast menu in `dlna.py`. `server.py` only puts them together and guards them. |
+| 4. `window.html` | Not started |
+| 5. `tests/test_playing.py` | Not started |
+| Docs, comments, `measure.py` again, the .exe | Not started. `architecture.md` and `CLAUDE.md` still describe the old files. |
+
+`tests/real_stremio.py`: all its checks were ok after parts 1 to 3. The automatic tests don't cover `page.py`, so run it after a change there.
+
+**Duplicates removed so far:** the address of Stremio's server (`stremio.SERVER`, was in three files), finding an Apple TV by its id (`Manager.player`), reading an answer up to a limit (`media.read_all`), and `base.clock`, which nothing used.
+
+**Found for part 4:**
+
+- `window.css` and `window.js` need an explicit `Content-Type`. aiohttp takes it from Windows' registry, and with `nosniff` a wrong one stops the script.
+- Relative addresses work for both pages. On a phone they become `/phone/<key>/window.js`, so only paired phones get them. They need `window.HEADERS` (no-store), or an update shows old files.
+- Both files have to go into `build.py`. `test_app.Window` reads the styles from `window.html`.
+- Idea for checking it: save pictures and computed styles of every panel before and after, with a fixed status, and compare them.
+
+**Found, not changed (for later):** when all 40 tries in `Page.inject` give an error, `works` was never set. That raises an error, so the log says "could not follow it" and the app connects again, instead of saying that this Stremio can't be linked.
+
+**The .exe:** the build only runs on `main` and on pull requests. Nothing was built yet with the new files.
 
 ## Step 1: always start on "This PC"
 

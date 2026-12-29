@@ -64,6 +64,10 @@ class Manager:
         player.vlc.on_change = self.follower.poke.set
         self.watchers[player] = asyncio.create_task(player.vlc.watch())
 
+    def player(self, id):
+        """The Apple TV with this id, or None."""
+        return next((p for p in self.players if p.tv["id"] == id), None)
+
     def is_playing(self):
         s = self.follower.session
         return bool(s and s.stage != "over") or any(p.state() != "stopped" for p in self.players)
@@ -220,21 +224,21 @@ class Manager:
                 await session.close()
 
     async def remove(self, id):
-        for p in list(self.players):
-            if p.tv["id"] == id:
-                if self.follower.player is p and self.follower.session:
-                    await p.halt()
-                    self.follower.clear()
-                self.players.remove(p)
-                self.watchers.pop(p).cancel()
-                p.links.forget()
-                if p.vlc.connected:
-                    await p.vlc.ws.close()
-                base.CONFIG["tvs"].remove(p.tv)
-                base.save_config()
-                if p.remote.atv:
-                    p.remote.atv.close()
-                log(f"{p.name}: removed")
+        p = self.player(id)
+        if p:
+            if self.follower.player is p and self.follower.session:
+                await p.halt()
+                self.follower.clear()
+            self.players.remove(p)
+            self.watchers.pop(p).cancel()
+            p.links.forget()
+            if p.vlc.connected:
+                await p.vlc.ws.close()
+            base.CONFIG["tvs"].remove(p.tv)
+            base.save_config()
+            if p.remote.atv:
+                p.remote.atv.close()
+            log(f"{p.name}: removed")
 
     async def warm_up(self, player):
         """Open VLC on the chosen Apple TV, so that a video starts right away."""

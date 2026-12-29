@@ -67,7 +67,7 @@ class Follower:
         return chosen if chosen == "pc" or chosen in ids else ids[0] if ids else None
 
     def target_player(self):
-        return next((p for p in self.manager.players if p.tv["id"] == self.target), None)
+        return self.manager.player(self.target)
 
     async def choose(self, id):
         before, came = self.player, self.target

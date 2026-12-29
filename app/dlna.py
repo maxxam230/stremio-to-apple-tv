@@ -4,10 +4,12 @@ import re
 import socket
 import struct
 import time
-from html import escape
+import uuid
+from html import escape, unescape
 
 import aiohttp
 import psutil
+from aiohttp import web
 
 import base
 import stremio
@@ -105,6 +107,57 @@ def scpd_xml(service):
     table = "".join(f'<stateVariable sendEvents="no"><name>A_ARG_TYPE_{n}</name><dataType>string</dataType></stateVariable>' for n in sorted(names))
     return (f'{XML}<scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList>{actions}</actionList>'
             f'<serviceStateTable>{table}<stateVariable sendEvents="yes"><name>LastChange</name><dataType>string</dataType></stateVariable></serviceStateTable></scpd>')
+
+
+def xml(text, status=200):
+    return web.Response(body=text.encode("utf-8"), status=status, headers={"Content-Type": 'text/xml; charset="utf-8"', "Ext": ""})
+
+
+def routes(manager):
+    """What Stremio asks a TV in its cast menu."""
+    def player_of(request):
+        player = manager.player(request.match_info["tv"])
+        if player is None:
+            raise web.HTTPNotFound()
+        return player
+
+    async def describe(request):
+        player, name = player_of(request), request.match_info["name"]
+        if name == "device":
+            return xml(device_xml(player))
+        if name not in ACTIONS:
+            raise web.HTTPNotFound()
+        return xml(scpd_xml(name))
+
+    async def control(request):
+        player = player_of(request)
+        service = request.match_info["name"]
+        action = re.search(r'#(\w+)"?\s*$', request.headers.get("SOAPAction", ""))
+        spec = action and ACTIONS.get(service, {}).get(action[1])
+        envelope = lambda inner: (f'{XML}<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+                                  f"<s:Body>{inner}</s:Body></s:Envelope>")
+        fault = lambda code, text: xml(envelope(
+            f'<s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0">'
+            f"<errorCode>{code}</errorCode><errorDescription>{escape(text)}</errorDescription></UPnPError></detail></s:Fault>"), 500)
+        if not spec:
+            return fault(401, "Invalid Action")
+        text, args = await request.text(), {}
+        for n in spec[0].split():
+            m = re.search(rf"<{n}(?:\s[^>]*)?>(.*?)</{n}>", text, re.S)
+            args[n] = unescape(m[1]) if m else ""
+        try:
+            values = await act(manager.controls, player, action[1], args)
+        except Exception as e:
+            log(f"{action[1]}:", e or type(e).__name__)
+            return fault(501, str(e))
+        out = "".join(f"<{n}>{escape(str(v))}</{n}>" for n, v in zip(spec[1].split(), values))
+        return xml(envelope(f'<u:{action[1]}Response xmlns:u="{SERVICE}{service}:1">{out}</u:{action[1]}Response>'))
+
+    async def event(request):
+        # Events are optional: Stremio also asks for the state itself.
+        return web.Response(headers={"SID": request.headers.get("SID") or f"uuid:{uuid.uuid4()}", "TIMEOUT": "Second-1800"})
+
+    return [web.get("/dlna/{tv}/{name}.xml", describe), web.post("/dlna/{tv}/{name}/control", control), web.route("*", "/dlna/{tv}/{name}/event", event)]
 
 
 class Ssdp(asyncio.DatagramProtocol):

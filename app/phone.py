@@ -18,12 +18,14 @@ from aiohttp import web
 from zeroconf.asyncio import AsyncServiceInfo
 
 import base
+import media
+import window
+from window import HEADERS
 
 CODE_LIFE = 600
 MAX_PICTURE = 8 * 1024 * 1024
 KINDS = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android phone"))
 CONTROLS = {"pause", "play", "skip", "seek", "stop", "reload", "next", "subs", "delay", "audio"}
-HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
 
 PAIR_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Stremio remote</title>
 <style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;background:#110d1b;color:#f6f2fb;font:18px/1.4 system-ui,sans-serif}</style></head>
@@ -74,6 +76,11 @@ class Phones:
         mark = fingerprint(key)
         return next((p for p in self.paired if secrets.compare_digest(p["key"], mark)), None)
 
+    def may_enter(self, request):
+        """Whether this may come from a phone. With a key in the address, the phone has to be paired."""
+        key = request.match_info.get("key")
+        return self.at_home(request.remote) and self.host_is_right(request.host) and (key is None or self.phone_of(key) is not None)
+
     # -- the PC's own name on the network ----------------------------------------
     @property
     def name(self):
@@ -111,6 +118,12 @@ class Phones:
         base.save_config()
 
     # -- pages -----------------------------------------------------------------------
+    def routes(self):
+        return [web.get("/phone/ping", self.ping), web.get("/phone/icon.png", self.icon), web.get("/icon.png", self.icon),
+                web.get("/phone/pair/{code}", self.pair_page), web.post("/phone/pair/{code}", self.pair),
+                web.get("/phone/{key}/", window.page), web.get("/phone/{key}/window", self.tell), web.post("/phone/{key}/controls/do", self.do),
+                web.post("/phone/{key}/target", self.target), web.get("/phone/{key}/picture/{name}", self.show_picture)]
+
     async def ping(self, _request):
         return web.Response(text="ok", headers={"Access-Control-Allow-Origin": "*"})
 
@@ -149,18 +162,32 @@ class Phones:
             raise web.HTTPNotFound()
         try:
             async with self.manager.session.get(link, timeout=aiohttp.ClientTimeout(total=20)) as r:
-                kind, data = r.headers.get("Content-Type", "").split(";")[0].lower(), b""
+                kind = r.headers.get("Content-Type", "").split(";")[0].lower()
                 if r.status != 200 or kind not in ("image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"):
                     raise web.HTTPNotFound()
-                async for part in r.content.iter_chunked(65536):
-                    data += part
-                    if len(data) > MAX_PICTURE:
-                        raise web.HTTPNotFound()
+                data = await media.read_all(r, MAX_PICTURE)
+                if data is None:
+                    raise web.HTTPNotFound()
         except (aiohttp.ClientError, TimeoutError, OSError):
             raise web.HTTPNotFound()
         return web.Response(body=data, content_type=kind, headers={**HEADERS, "Cache-Control": "private, max-age=86400"})
 
     # -- what a phone sees and does ----------------------------------------------------
+    async def tell(self, request):
+        """Let the phone's page hear what goes on, until the phone is removed."""
+        key = request.match_info["key"]
+        return await window.keep_telling(await window.begin(request), lambda: self.status(self.manager.status()) if self.phone_of(key) else None, 0.2)
+
+    async def do(self, request):
+        return await window.command(self.manager, self.command(await request.json()), "phone")
+
+    async def target(self, request):
+        id = (await request.json()).get("id")
+        if id != "pc" and self.manager.player(id) is None:
+            raise web.HTTPForbidden()
+        await self.manager.follower.choose(id)
+        return web.json_response({})
+
     def status(self, full):
         """The same as the app's window, without links, the log, and what only the PC can change."""
         now = full["now"] and dict(full["now"])

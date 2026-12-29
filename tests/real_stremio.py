@@ -26,7 +26,7 @@ async def main():
     good = True
 
     async def send(method, *params):
-        await f.js(f"window.chrome.webview.postMessage(JSON.stringify({{id: 0, type: 6, args: {json.dumps([method, list(params)])}}}))")
+        await f.page.js(f"window.chrome.webview.postMessage(JSON.stringify({{id: 0, type: 6, args: {json.dumps([method, list(params)])}}}))")
 
     async def step(what, true, seconds=12):
         nonlocal good
@@ -40,7 +40,7 @@ async def main():
     async def hears(what, name, right):
         nonlocal good
         for _ in range(40):
-            value = await f.js(f"window.__heard[{json.dumps(name)}]")
+            value = await f.page.js(f"window.__heard[{json.dumps(name)}]")
             if value is not None and right(value):
                 return print(f"  ok      {what}")
             await asyncio.sleep(0.1)
@@ -53,7 +53,7 @@ async def main():
         await step("Stremio opens and is linked", lambda: f.on, 40)
         if not f.on:
             return False
-        await f.js(LISTEN)
+        await f.page.js(LISTEN)
         await send("mpv-command", "loadfile", s.film(), "replace", "-1", "start=+60")
         await step("a film goes to VLC, at its place", lambda: s.vlc.playing and 59_000 < s.vlc.now() < 75_000)
         await hears("Stremio hears where it is", "time-pos", lambda t: 59 < t < 80)

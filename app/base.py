@@ -85,11 +85,6 @@ def address_for(peer):
     return str(nets[0].ip) if nets else "127.0.0.1"
 
 
-def clock(ms):
-    s = int(ms / 1000)
-    return f"{s // 3600}:{s // 60 % 60:02}:{s % 60:02}" if s >= 3600 else f"{s // 60}:{s % 60:02}"
-
-
 def hms(ms):
     s = max(0, int(ms // 1000))
     return f"{s // 3600:02}:{s // 60 % 60:02}:{s % 60:02}"

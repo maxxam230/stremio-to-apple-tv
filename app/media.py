@@ -37,7 +37,19 @@ def fetch(session, link, timeout, method="GET", headers=None):
     return session.request(method, exact, headers={"User-Agent": "libmpv", **(headers or {})}, timeout=timeout)
 
 
+async def read_all(r, limit):
+    """What a server sends, or None when that is more than so many bytes."""
+    data = b""
+    async for part in r.content.iter_chunked(65536):
+        data += part
+        if len(data) > limit:
+            return None
+    return data
+
+
 class Source:
+    """One video from the internet. Remembers where it really is, loads ahead, and sends it to the TV."""
+
     RETRY = 1, 3  # seconds before asking again when a server refuses, because that can pass
 
     def __init__(self, session, link, log=lambda *_: None):
