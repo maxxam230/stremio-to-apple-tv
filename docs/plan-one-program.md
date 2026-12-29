@@ -19,7 +19,18 @@
 - [ ] **Stop and ask the owner only for:** Stremio that opens more than a second slower; a menu of Stremio that doesn't really control the audio or subtitles on the TV; safety that costs noticeable speed; or something that can only be built by breaking a wish of the owner. Everything else: choose, and write down why.
 - [ ] Put Stremio's shortcuts, its settings and the owner's own settings file back after every try on the laptop. Use an empty settings file (`CONFIG`) and the lock of `tests/only_this_pc.py`, so that nothing looks for the Apple TV.
 
-**Safety:** version 1.2.2 is being checked for safety. What has to change goes here. Don't start step 1 before that result is in.
+**Order:** the stricter checks from the owner's prompt first, then steps 1, 2 and 3.
+
+## Rules for safety in 2.0
+
+- Stremio's page may only ask for the fixed list in step 2, and the app checks every value again. It can't pair, update, remove, or name a link or a file.
+- The page never gets keys, the log, a pairing code, or the address of our window. Its commands use the connection that is already there, and never our http server.
+- Titles, names and texts are text, never HTML or code: `textContent` in the page, `json.dumps` for everything that goes into it.
+- The debugging port stays random, on this PC only, and closes with Stremio. It is never put in a shortcut.
+- The installer comes only from our own release, with the same checks as an update, right before it starts and only after a yes. It makes no firewall rule.
+- Only shortcuts that point to Stremio's own .exe are changed, for this user only. Stremio is started by its full path.
+- When Stremio closes, the app stops listening too.
+- Checks happen when linking, pairing and updating, not on each skip or piece of video. `tests/measure.py` may not get slower.
 
 [plan-1.3.0.md](plan-1.3.0.md) is an older proposal without a yes. It isn't part of this plan, and needs another number if it is ever built.
 
@@ -110,7 +121,7 @@ Checked in the code of 1.2.2.
 - [ ] **The TV switch** is on every page of Stremio, also in the player, and also while a film plays on this PC. Always at the top right, next to the full screen button. It shows "This PC" or the name of the TV. Its menu: this PC, every Apple TV, "No picture? Start again" (only during a video on a TV) and "Apple TV settings". In the player it hides and shows together with Stremio's own bars. Not at the bottom, because Stremio shows its own notices there.
 - [ ] **The panel** in the player, only while a video is on a TV: the message ("Playing on ..."), title, episode, and 30 seconds back and forward. With a problem: one line and one button. The owner wants it clean: **no play button, time bar, volume, subtitles or audio of our own**, because Stremio's do that already.
 - [ ] Colours come from Stremio's own variables, such as `--accent-color` and `--modal-background-color`, with the normal colours as a fallback (`#7b5bf5`, `#0c0b11`, `#1a173e`). Stremio has themes and changes its look with the season.
-- [ ] Texts come from `situation.message`, and commands go through `Controls.do`, `Follower.choose` and the button of the message. Don't write a second version of any of them. The page may send only: a TV that exists, "This PC", skip, start again, the button of the current message, and "open the settings". Show titles and names with `textContent`.
+- [ ] Texts come from `situation.message`, and commands go through `Controls.do`, `Follower.choose` and the button of the message. Don't write a second version of any of them. A button that would pair, look for TVs or update only opens our window. The page may send only: a TV that exists, "This PC", skip, start again, the button of the current message, and "open the settings". Show titles and names with `textContent`.
 - [ ] The space bar and arrow keys keep working after a click on our buttons, and full screen too.
 - [ ] If the panel can't be placed, log it once and open our own window. The video goes on.
 - [ ] **One icon.** Opening the app opens Stremio. If Stremio was already open without the link, our window asks once to restart it, as now.
@@ -134,7 +145,7 @@ Made with [Inno Setup](https://jrsoftware.org/isinfo.php).
 1. The release holds the .exe and the .zip as always, plus `Stremio-to-Apple-TV-Setup.exe`.
 2. The old version updates itself to the new .exe as usual.
 3. The new .exe sees that it isn't installed, and offers it once: "Install it as a normal program?" Yes, or Not now. In the settings it stays possible.
-4. After a yes it downloads the installer in the same way as an update, with the same check of size and SHA-256, starts it and closes itself.
+4. After a yes it downloads the installer in the same way as an update, with the same check of size and SHA-256, checks it once more right before starting it, and closes itself.
 
 Never give the installer the old file name: old versions would put it in the place of the app.
 
