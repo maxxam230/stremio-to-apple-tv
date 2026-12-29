@@ -70,6 +70,19 @@ h1{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow
 .code{display:flex;gap:8px;margin-top:8px}.code input{flex:1;font:inherit;font-size:22px;letter-spacing:.3em;color:inherit;background:#171023;border:1px solid #554878;border-radius:12px;padding:8px 14px}
 pre{margin:8px 0;padding:12px;border-radius:12px;background:#171023;max-height:200px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 Consolas,monospace;user-select:text}
 .ready .b{margin-top:26px;font-size:18px;padding:14px 26px}.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.gear+.gear{margin-left:0}.phone #full{display:none}
+@media (min-width:900px){
+html:not(.phone) .app{display:grid;grid-template:auto 1fr auto auto auto/minmax(0,1fr) auto minmax(0,1fr);column-gap:32px;min-height:560px;padding:0 max(32px,4vw)}
+html:not(.phone) .art{height:100%!important;inset:0}html:not(.phone) .art::after{background:linear-gradient(#110d1b80 0,#110d1b00 25%,#110d1b30 45%,#110d1be0 82%,var(--bg) 100%)}
+html:not(.phone) :is(.top,.what,.bar,.problem,.ready){grid-column:1/-1}html:not(.phone) .top{padding:24px 0 0}
+html:not(.phone) .what{grid-row:2;align-self:end;padding:0;margin:0}html:not(.phone) .what h1{font-size:clamp(44px,6vw,84px);max-width:16ch}html:not(.phone) .ep{font-size:21px}
+html:not(.phone) .bar{grid-row:3;padding:0;margin-top:36px}html:not(.phone) #bar{inset:-14px 0 auto;width:100%}
+html:not(.phone) .problem{grid-row:4;margin:8px 0 0}
+html:not(.phone) :is(.pick,.keys,.next){grid-row:5;margin:18px 0 32px;align-self:center}html:not(.phone) .pick{grid-column:1;padding:0;max-width:520px}html:not(.phone) .keys{grid-column:2}html:not(.phone) .next{grid-column:3;width:min(420px,100%);justify-self:end}
+html:not(.phone) .ready{grid-row:2/-1;padding-bottom:12vh}html:not(.phone) .ready h1{font-size:64px}
+.sheet{inset:auto 32px 32px auto;width:480px;border-radius:24px}
+}
+@media (min-width:900px) and (max-width:1180px){html:not(.phone) :is(.pick .ic,.next .th){display:none}html:not(.phone) .keys{gap:12px}html:not(.phone) .app{column-gap:20px}html:not(.phone) .next{padding-left:16px}html:not(.phone) .next strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 .qr{display:block;width:min(260px,70vw);margin:16px auto;border-radius:16px;overflow:hidden}.qr svg{display:block;width:100%}
 .phone .gear#gear{display:none}.phone{-webkit-tap-highlight-color:transparent;touch-action:manipulation}.phone .app{min-height:max(100dvh,560px);max-width:560px;margin:auto;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 @media (max-height:720px){.phone .art{height:380px}.phone h1{font-size:32px}.phone .bar{margin-top:30px}.phone .keys{margin:4px 0 14px}.phone .keys .play{width:72px;height:72px}}
@@ -80,7 +93,7 @@ pre{margin:8px 0;padding:12px;border-radius:12px;background:#171023;max-height:2
 @media (prefers-reduced-motion:reduce){.live i{animation:none}}
 </style></head><body><div class="app">
 <div class="art" id="art"><div id="scene"></div><img id="picture" alt="" hidden></div>
-<div class="top"><div class="tvs" id="tvs"></div><button class="gear" id="gear" aria-label="Settings" title="Settings"></button></div>
+<div class="top"><div class="tvs" id="tvs"></div><button class="gear" id="full" aria-label="Full screen" title="Full screen (F)" style="margin-left:auto"></button><button class="gear" id="gear" aria-label="Settings" title="Settings"></button></div>
 
 <div class="ready" id="ready"><h1 id="big">Starting…</h1><p id="more"></p><button class="b main" id="main" hidden></button><div class="linked" id="linked" hidden><b></b><span id="linkedText"></span></div></div>
 
@@ -131,7 +144,7 @@ const el = (tag, content, props) => { const e = Object.assign(document.createEle
 const names = (() => { try { return new Intl.DisplayNames([navigator.language, 'en'], { type: 'language' }); } catch { return null; } })();
 const language = code => { if (!code) return ''; if (/^(und|mul|zxx)$/i.test(code)) return 'Unknown'; try { const n = names.of(code); return n === code ? code : n[0].toUpperCase() + n.slice(1); } catch { return code; } };
 const CLOSE = I('<path d="M6 6l12 12M18 6 6 18"/>');
-$('gear').innerHTML = gear; $('back').innerHTML = back + '<small>30</small>'; $('fwd').innerHTML = fwd + '<small>30</small>';
+$('gear').innerHTML = gear; const BIG = I('<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>'), SMALL = I('<path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>'); $('full').innerHTML = BIG; $('back').innerHTML = back + '<small>30</small>'; $('fwd').innerHTML = fwd + '<small>30</small>';
 $('stop').innerHTML = I('<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>'); $('skip').innerHTML = I('<path d="M6 5.5v13l9.5-6.5z" fill="currentColor"/><path d="M18.5 5.5v13"/>');
 const icons = [I('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 11h4M14 11h3M7 15h7"/>'), I('<path d="M4 10v4M8 6.5v11M12 9v6M16 4.5v15M20 10v4"/>'), I('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6"/>')];
 document.querySelectorAll('.ic').forEach((e, i) => { e.innerHTML = icons[i]; }); document.querySelector('.go').innerHTML = play;
@@ -277,6 +290,15 @@ $('bar').oninput = () => { dragging = true; $('tip').hidden = false; bar(Number(
 $('bar').onchange = () => { const to = Number($('bar').value); dragging = false; $('tip').hidden = true; s.now.time = to; got = performance.now(); control({ do: 'seek', to }); };
 $('subs').onclick = () => { kind = 'subs'; open('choose'); }; $('audio').onclick = () => { kind = 'audio'; open('choose'); };
 const shift = by => () => { const c = s.now && s.now.choices; if (c) { c.delay += by; options(); control({ do: 'delay', value: c.delay }); } }; $('earlier').onclick = shift(-500); $('later').onclick = shift(500);
+const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+$('full').onclick = full;
+document.addEventListener('fullscreenchange', () => { const on = !!document.fullscreenElement; $('full').innerHTML = on ? SMALL : BIG; $('full').title = on ? 'Leave full screen (F)' : 'Full screen (F)'; $('full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); });
+// The app opens again the way it was left.
+let sized = 0;
+if (!PHONE) addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => {
+  if (document.fullscreenElement || innerHeight >= screen.height) return;
+  post('manage', { do: 'resize', width: outerWidth, height: outerHeight, big: outerWidth >= screen.availWidth && outerHeight >= screen.availHeight }).catch(() => {});
+}, 600); });
 $('gear').onclick = () => open('settings'); $('shade').onclick = () => { if (!s || s.updating === null) open(''); }; document.querySelectorAll('.close').forEach(b => { b.onclick = () => open(''); });
 $('updateOpen').onclick = () => { asked = true; open('update'); };
 $('updateNo').onclick = () => open(''); $('updateIgnore').onclick = () => { post('manage', { do: 'ignore_update' }).catch(e => say(e.message)); open(''); };
@@ -289,6 +311,7 @@ $('picture').onload = () => { $('picture').hidden = false; $('scene').hidden = t
 const KEYS = { ' ': 'toggle', ArrowLeft: 'back', ArrowRight: 'fwd', ArrowUp: 'up', ArrowDown: 'down' };
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') return sheet === 'update' && s && s.updating !== null ? undefined : open('');
+  if ((e.key === 'f' || e.key === 'F') && !PHONE && !sheet && !e.ctrlKey && !e.altKey && !e.metaKey) return full();
   if (!s || !s.now || sheet || e.ctrlKey || e.altKey || e.metaKey || !KEYS[e.key]) return;
   e.preventDefault(); if (!$(KEYS[e.key]).disabled && !(e.key === ' ' && e.repeat)) act[KEYS[e.key]]();
 });

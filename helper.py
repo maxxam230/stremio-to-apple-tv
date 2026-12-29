@@ -1159,7 +1159,7 @@ def make_app(manager):
         body = await request.json()
         do = {"scan": manager.scan, "pair": manager.pair, "code": manager.code, "cancel": manager.cancel, "remove": manager.remove,
               "stremio": manager.follower.launch, "target": manager.follower.choose,
-              "update": manager.update, "ignore_update": manager.ignore_update,
+              "update": manager.update, "ignore_update": manager.ignore_update, "resize": manager.resize,
               "invite": manager.phones.invite, "cancel_invite": manager.phones.cancel_invite, "remove_phone": manager.phones.remove}.get(body.pop("do", None))
         if do is None:
             raise web.HTTPNotFound()
@@ -1412,6 +1412,11 @@ class Manager:
         except Exception as e:
             log(f"version {VERSION}, could not look for a newer one:", e or type(e).__name__)
 
+    async def resize(self, width, height, big):
+        """Remember the size of the window."""
+        CONFIG["window"] = {**CONFIG.get("window", {}), "big": bool(big), **({} if big else {"width": max(420, min(int(width), 8000)), "height": max(560, min(int(height), 8000))})}
+        save_config()
+
     async def ignore_update(self):
         if self.newer:
             CONFIG["ignored_update"] = self.newer["version"]
@@ -1633,10 +1638,12 @@ async def serve(ready):
 def open_window():
     """Show the page in a window of its own with Edge, or else in the normal browser."""
     home = f"http://127.0.0.1:{PORT}/"
+    size = CONFIG.get("window", {})
+    shape = "--start-maximized" if size.get("big") else f"--window-size={size.get('width', 520)},{size.get('height', 860)}"
     for base in ("ProgramFiles(x86)", "ProgramFiles"):
         edge = Path(os.environ.get(base, "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
         if os.environ.get(base) and edge.exists():
-            subprocess.Popen([str(edge), f"--app={home}", "--window-size=520,860", "--no-first-run"])
+            subprocess.Popen([str(edge), f"--app={home}", shape, "--no-first-run"])
             return
     webbrowser.open(home)
 

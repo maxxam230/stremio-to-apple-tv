@@ -5,6 +5,7 @@
 - Your phone is a remote now, iPhone or Android. In the settings, press Connect a phone and scan the code. There is nothing to install.
 - A phone stays connected until you remove it in the settings. Everyone can connect their own.
 - Only connected phones on your own network can control the video.
+- On the PC, the app has a wide layout when you make the window bigger, and a full screen button (or press F). It remembers its size.
 
 ## 1.0.0
 

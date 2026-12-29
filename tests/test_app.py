@@ -230,6 +230,11 @@ class Phone(unittest.IsolatedAsyncioTestCase):
         await self.manager.phones.remove(helper.CONFIG["phones"][0]["id"])
         self.assertEqual([(await self.ask(f"/phone/{k}/"))[0] for k in (key, second)], [403, 200])
 
+    async def test_window_size(self):
+        await self.manager.resize(1400, 90, False)
+        await self.manager.resize(1920, 1040, True)
+        self.assertEqual(helper.CONFIG["window"], {"big": True, "width": 1400, "height": 560})
+
     async def test_code_expires(self):
         code = (await self.manager.phones.invite())["link"].rsplit("/", 1)[1]
         self.manager.phones.codes[code] = 0
