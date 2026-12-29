@@ -11,6 +11,7 @@ from aiohttp import web
 
 import base
 import follow
+import links
 import manager
 import media
 import player
@@ -89,7 +90,7 @@ class Stage:
         app.router.add_get("/{film}.mkv", send)
         self.films = f"http://{HERE}:{await self.serve(app)}"
         self.patch(follow, "SERVER", self.films)
-        self.patch(player, "address_for", lambda _peer: HERE)
+        self.patch(links, "address_for", lambda _peer: HERE)
         self.patch(player, "Remote", lambda _tv: FakeRemote(self.vlc))
         self.patch(base, "CONFIG", {"tvs": [{"id": "tv", "name": "TV", "identifier": "i", "address": HERE, "port": self.vlc.port}]})
         self.session = media.new_session()
@@ -102,7 +103,7 @@ class Stage:
             job.cancel()
         self.manager.follower.closing = True
         self.player.generation += 1  # ends what is still being prepared
-        self.player.forget()
+        self.player.links.forget()
         await self.session.close()
         await self.vlc.stop()
         for runner in self.runners:

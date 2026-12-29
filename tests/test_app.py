@@ -265,8 +265,8 @@ class Media(unittest.IsolatedAsyncioTestCase):
         text = "\n".join(f"{i}\n00:{i // 60:02}:{i % 60:02},000 --> 00:{i // 60:02}:{i % 60:02},900\nLine {i}\n" for i in range(1, 3000))
         self.files["/s.srt"] = text.encode()
         tv = player.Player(self.session, {"id": "x", "name": "TV", "identifier": "i", "address": "127.0.0.1"})
-        await tv.subtitles(self.address + "/s.srt", 0)
-        self.assertEqual(list(tv.shared.values())[-1], text.encode())
+        await tv.links.subtitles(self.address + "/s.srt", 0)
+        self.assertEqual(list(tv.links.shared.values())[-1], text.encode())
 
     async def test_audio_tracks(self):
         for defaults, other in (((None, None), False), ((0, 1), True), ((1, 0), False), ((0, 0), False), ((0, None), True), ((1,), False)):

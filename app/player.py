@@ -1,23 +1,13 @@
 """One Apple TV as a player: gets a video to it and moves, pauses or closes it."""
 import asyncio
-import re
-import secrets
 import time
-from collections import namedtuple
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
-
-import aiohttp
 
 import base
 import media
 from appletv import Remote, Unreachable, VLC_APP
-from base import address_for, hms, log, without_links
+from base import hms, log, without_links
+from links import Links, app_link, converted_link, from_cast
 from vlc import Vlc
-
-
-VIDEO_EXT = re.compile(r"\.(mkv|mp4|avi|webm|mov|ts|m4v)$", re.I)
-
-Video = namedtuple("Video", "link subs delay audio", defaults=("", 0, ""))  # what to play, and how
 
 
 class RemoteOff(Exception):
@@ -44,12 +34,10 @@ class Player:
         self.udn = f"uuid:{tv['id']}"
         self.remote = Remote(tv)
         self.vlc = Vlc(session, self.remote, tv)
-        self.source = None  # the video that this PC loads in advance
-        self.tracks = {}  # video -> numbers of its audio tracks in the file
+        self.links = Links(session, self.remote, self.log)
         self.vlc.on_pause = self.heard
         self.vlc.on_quit = self.recover
         self.vlc.on_found = self.close_leftover
-        self.shared = {}  # token -> link that only works on this PC, or prepared subtitles
         self.uri = ""
         self.meta = ""
         self.offset = 0
@@ -75,7 +63,6 @@ class Player:
         self.preparing = -1  # the generation of the video that is on its way
         self.stopping = None
         self.started = 0.0
-        self.fetched = False  # whether the Apple TV has asked this PC for something from the last link
         self.trouble, self.detail = "", ""  # what is wrong: unreachable, remote-off, reopening, keeps-closing, confirm, refused or failed
 
     def log(self, *parts):
@@ -83,88 +70,6 @@ class Player:
 
     def say(self, trouble, detail=""):
         self.trouble, self.detail = trouble, without_links(detail)
-
-    # -- links ---------------------------------------------------------------
-    def load_ahead(self, video):
-        """Start loading this video on the PC."""
-        if self.source is None or self.source.link != video:
-            if self.source:
-                self.source.close()
-            self.source = media.Source(self.session, video, self.log)
-        return self.source
-
-    async def one_track(self, video, audio):
-        """Let VLC see only the chosen audio track. Returns False if that takes a conversion."""
-        source = self.load_ahead(video)
-        source.patches = {}
-        number = int(audio.split(":")[1])
-        try:
-            if number in self.tracks.get(video, []):
-                return await asyncio.wait_for(source.only_audio(self.tracks[video].index(number) + 1), 12)
-        except Exception as e:
-            self.log("could not pick the audio track in the file:", e or type(e).__name__)
-        return False
-
-    async def usual_track(self, video):
-        """Stremio starts with the first audio track, but VLC with the one that the file prefers. Make them agree."""
-        source = self.load_ahead(video)
-        source.patches = {}
-        try:
-            if len(self.tracks.get(video, [])) > 1 and await asyncio.wait_for(source.prefers_other_audio(), 2):
-                await asyncio.wait_for(source.only_audio(1), 2)
-        except Exception:
-            source.patches = {}  # then VLC chooses
-
-    async def ask(self, video):
-        """A video that the server refuses must not go to VLC, which would close it again without saying why."""
-        try:
-            await asyncio.wait_for(self.load_ahead(video).open(), 12)
-        except media.Refused:
-            raise
-        except Exception as e:  # a slow server may still answer when VLC asks
-            self.log("the video can't be loaded yet:", without_links(e) or type(e).__name__)
-
-    def forget(self):
-        """Give the memory with the loaded part back."""
-        if self.source:
-            self.source.close()
-
-    def address(self):
-        return f"http://{address_for(self.remote.host)}:{base.PORT}/share"
-
-    def link(self, url, converted=False):
-        """A link to this PC, which passes the video on. Without the Apple TV asking for it, nothing is loaded."""
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https"):
-            raise RuntimeError("Unsupported link")
-        token = secrets.token_hex(12)
-        self.shared[token] = url if converted else self.load_ahead(url)
-        ext = VIDEO_EXT.search(parts.path)
-        return f"{self.address()}/{token}/video{ext.group(0).lower() if ext else '.mkv'}"
-
-    async def subtitles(self, url, delay_ms):
-        """Fetch subtitles, turn them into UTF-8, apply Stremio's delay and serve them from here."""
-        async with media.fetch(self.session, url, timeout=aiohttp.ClientTimeout(total=8)) as r:
-            r.raise_for_status()
-            raw = b""
-            async for part in r.content.iter_chunked(65536):
-                raw += part
-                if len(raw) > 5_000_000:
-                    raise RuntimeError("Subtitle file is too big")
-        for encoding in ("utf-8-sig", "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "cp1252", "latin-1"):
-            try:
-                text = raw.decode(encoding)
-                break
-            except UnicodeDecodeError:
-                continue
-        if "-->" not in text and "[Script Info]" not in text:
-            raise RuntimeError("Unknown subtitle format")
-        if delay_ms and "-->" in text:
-            text = shift_subtitles(text, delay_ms)
-        ext = "vtt" if text.lstrip().startswith("WEBVTT") else "ass" if "[Script Info]" in text else "srt"
-        token = secrets.token_hex(12)
-        self.shared[token] = text.encode("utf-8")
-        return f"{self.address()}/{token}/subtitles.{ext}"
 
     # -- commands from Stremio -----------------------------------------------
     def load(self, uri, meta):
@@ -178,16 +83,9 @@ class Player:
         self.wish(False)
         self.log("Stremio started a cast")
         # Answer Stremio right away. Opening VLC can take longer than Stremio waits.
-        asyncio.create_task(self.attempt(self.begin(), *self.casting()))
-
-    def casting(self):
-        """What Stremio's cast button asks for."""
-        # Stremio casts a converted version of the video. Its link names the original, which VLC plays better.
-        query = parse_qs(urlsplit(self.uri).query) if "/transcode" in urlsplit(self.uri).path else {}
-        first = lambda key: (query.get(key) or [""])[0]
-        number = lambda key: float(first(key)) if re.fullmatch(r"-?\d+(\.\d+)?", first(key)) else 0.0
-        self.offset = number("time") * 1000 if query else 0
-        return Video(first("video") or self.uri, first("subtitles"), number("subtitlesDelay") * 1000), number("time") * 1000
+        video, start = from_cast(self.uri)
+        self.offset = start
+        asyncio.create_task(self.attempt(self.begin(), video, start))
 
     def begin(self):
         """Something new is going to play. Returns its generation."""
@@ -226,85 +124,106 @@ class Player:
                 self.log("could not play:", e or type(e).__name__)
                 kind = {Unreachable: "unreachable", RemoteOff: "remote-off", KeepsClosing: "keeps-closing", media.Refused: "refused"}.get(type(e), "failed")
                 self.say(kind, e or type(e).__name__)
-                self.forget()
+                self.links.forget()
 
-    async def _show(self, generation, wanted, start):
+    async def _show(self, generation, video, start):
+        """Every step from what someone asked for until it plays at its place. Between the steps, something else may be
+        asked for. Then check() ends this one."""
         began = time.monotonic()
-        video, subs, delay, audio = wanted
-
-        # Skipping within the same video: move VLC instead of opening everything again.
-        if self.shown == wanted and self.vlc.connected and self.vlc.has_video and not self.burned:
-            self.preparing = -1
-            await self.vlc.seek(start)
-            await self.order("pause" if self.paused else "play")
-            self.say("")
-            self.log("skipped to", hms(start))
-            return
-
-        self.wanted, self.base, self.burned, self.shown = wanted, 0, False, None
-        self.goal = start  # skipping while it loads changes this
-        self.vlc.mark(start)
-        self.shared.clear()
-        sub_link = ""
-        if subs:
-            try:
-                sub_link = await self.subtitles(subs, delay)
-            except Exception as e:
-                self.log("could not load the subtitles:", e or type(e).__name__)
+        if self.shown == video and self.vlc.connected and self.vlc.has_video and not self.burned:
+            return await self.jump(start)
+        self.expect(video, start)
+        subs = await self.links.subtitles_for(video)
         self.check(generation)
-        room, self.room = self.room, None
-        following = room and await room and self.vlc.connected and self.vlc.phase == "idle" or await self.make_room()
+        following = await self.next_room()
         self.check(generation)
         if not following and not self.remote.paired:
             raise RemoteOff("VLC is not open, or its Remote Playback is off")
-        await self.ask(video)
+        await self.links.ask(video.link)
         self.check(generation)
         self.vlc.mark(self.goal)
-
-        convert_audio = False
-        if audio:
-            convert_audio = not await self.one_track(video, audio)
-        else:
-            await self.usual_track(video)
+        convert_audio = not await self.links.pick_track(video)
         self.check(generation)
-        playing, link = False, ""
-        if (sub_link and not self.link_failures and self.tv.get("link_failures", 0) < 3 and not convert_audio) or not following:
-            # Only a link can carry a subtitle file, and only a link works without Remote Playback.
-            if self.remote.paired:
-                launch = f"vlc-x-callback://x-callback-url/stream?url={quote(self.link(video), safe='')}"
-                if sub_link:
-                    launch += f"&sub={quote(sub_link, safe='')}"
-                self.say("confirm")
-                self.sending()
-                await self.remote.open(launch)
-                self.log("sent the video", "with subtitles" if sub_link else "")
-                playing = following and await self.confirm(generation)
-                self.check(generation)
-                if following:
-                    # A TV that keeps refusing the link gets the drawn-in subtitles right away.
-                    self.link_failures = 0 if playing else 1
-                    self.tv["link_failures"] = 0 if playing else self.tv.get("link_failures", 0) + 1
-                    base.save_config()
-        if following and not playing:
-            source, start = video, self.goal
-            if sub_link or convert_audio:
-                self.log("Stremio converts the video", "for the audio track" if convert_audio else "to draw the subtitles into the picture")
-                source, self.burned, self.base = converted_link(video, subs if sub_link else "", delay, audio, start), True, start
-            self.say("")
-            link = self.link(source, self.burned)
-            await self.send_video(link, start)
-            if start > 1000 and not self.burned:
-                self.vlc.settled = time.monotonic() + 60  # it begins at 0:00, and moves to the right place in a moment
-            self.log("sent the video to VLC", "(converted by Stremio)" if self.burned else "")
 
-        self.shown = wanted
+        playing, link = False, ""
+        # Only a link can carry a subtitle file, and only a link works without Remote Playback.
+        if (subs and self.takes_links() and not convert_audio or not following) and self.remote.paired:
+            playing = await self.send_link(generation, video, subs, following)
+        if following and not playing:
+            start = self.goal
+            link = await self.send_directly(video, subs, convert_audio, start)
+        self.shown = video
         if not following:
-            # No Remote Playback: the video plays, but this PC can't follow or move it.
-            self.vlc.mark(0)
-            self.offset, self.preparing = 0, -1
-            self.vlc.turn("playing")
-            self.log("Remote Playback is off in VLC, so the time in Stremio is a guess" + (" and the video starts at the beginning" if start > 5000 else ""))
-            return
+            return self.guess(start)
+        await self.wait_for_picture(generation, link, start)
+        await self.arrive(video, start)
+        self.log(f"playing after {time.monotonic() - began:.1f}s")
+        if self.paused:
+            await self.order("pause")
+
+    async def jump(self, start):
+        """Skipping within the same video: move VLC instead of opening everything again."""
+        self.preparing = -1
+        await self.vlc.seek(start)
+        await self.order("pause" if self.paused else "play")
+        self.say("")
+        self.log("skipped to", hms(start))
+
+    def expect(self, video, start):
+        """From now on this is the video, although VLC doesn't have it yet."""
+        self.wanted, self.base, self.burned, self.shown = video, 0, False, None
+        self.goal = start  # skipping while it loads changes this
+        self.vlc.mark(start)
+        self.links.shared.clear()
+
+    async def next_room(self):
+        """The room that make_ready already made, or else a new one. Returns whether this PC can follow VLC."""
+        room, self.room = self.room, None
+        return room and await room and self.vlc.connected and self.vlc.phase == "idle" or await self.make_room()
+
+    def takes_links(self):
+        """A TV that keeps refusing the link gets the drawn-in subtitles right away."""
+        return not self.link_failures and self.tv.get("link_failures", 0) < 3
+
+    async def send_link(self, generation, video, subs, following):
+        """Let the Apple TV open the video in VLC, with its subtitles. Returns whether VLC took it."""
+        launch = app_link(self.links.link(video.link), subs)
+        self.say("confirm")
+        self.sending()
+        await self.remote.open(launch)
+        self.log("sent the video", "with subtitles" if subs else "")
+        playing = following and await self.confirm(generation)
+        self.check(generation)
+        if following:
+            self.link_failures = 0 if playing else 1
+            self.tv["link_failures"] = 0 if playing else self.tv.get("link_failures", 0) + 1
+            base.save_config()
+        return playing
+
+    async def send_directly(self, video, subs, convert_audio, start):
+        """Give the video to VLC over its own connection. That can't carry subtitles, so Stremio draws them into the
+        picture. Returns the link that VLC got."""
+        source = video.link
+        if subs or convert_audio:
+            self.log("Stremio converts the video", "for the audio track" if convert_audio else "to draw the subtitles into the picture")
+            source, self.burned, self.base = converted_link(video.link, video.subs if subs else "", video.delay, video.audio, start), True, start
+        self.say("")
+        link = self.links.link(source, self.burned)
+        await self.send_video(link, start)
+        if start > 1000 and not self.burned:
+            self.vlc.settled = time.monotonic() + 60  # it begins at 0:00, and moves to the right place in a moment
+        self.log("sent the video to VLC", "(converted by Stremio)" if self.burned else "")
+        return link
+
+    def guess(self, start):
+        """No Remote Playback: the video plays, but this PC can't follow or move it."""
+        self.vlc.mark(0)
+        self.offset, self.preparing = 0, -1
+        self.vlc.turn("playing")
+        self.log("Remote Playback is off in VLC, so the time in Stremio is a guess" + (" and the video starts at the beginning" if start > 5000 else ""))
+
+    async def wait_for_picture(self, generation, link, start):
+        """Wait until VLC really plays. With a link from send_directly, VLC gets it again when it quit or missed it."""
         try:
             tries, sent = 1, time.monotonic()
             for _ in range(90):
@@ -312,16 +231,8 @@ class Player:
                 if self.vlc.why == "failed" and self.vlc.phase == "idle":
                     raise RuntimeError("VLC could not open this video")
                 gone = not self.vlc.connected
-                if link and tries < 4 and (gone or (not self.fetched and time.monotonic() - sent > 8)):
-                    # It quit, or was still busy closing the previous video and missed the new one.
-                    self.log("VLC quit, so it opens again" if gone else "VLC did not react, so it gets the video again")
-                    if gone:
-                        self.count_quit()
-                    if not await self.prepare(True):
-                        raise RuntimeError("VLC could not be opened again")
-                    self.check(generation)
-                    self.vlc.mark(self.goal)
-                    await self.send_video(link, start)
+                if link and tries < 4 and (gone or (not self.links.fetched and time.monotonic() - sent > 8)):
+                    await self.send_again(generation, link, start, gone)
                     tries, sent = tries + 1, time.monotonic()
                 if await self.vlc.starts():
                     break
@@ -333,24 +244,35 @@ class Player:
         except Exception:
             self.vlc.gone("app")
             raise
+
+    async def send_again(self, generation, link, start, gone):
+        """VLC quit, or was still busy closing the previous video and missed the new one."""
+        self.log("VLC quit, so it opens again" if gone else "VLC did not react, so it gets the video again")
+        if gone:
+            self.count_quit()
+        if not await self.prepare(True):
+            raise RuntimeError("VLC could not be opened again")
+        self.check(generation)
+        self.vlc.mark(self.goal)
+        await self.send_video(link, start)
+
+    async def arrive(self, video, start):
+        """It plays. Move it to its place, and stop preparing."""
         if self.burned:
             self.offset = 0
             if start > 5000 and self.vlc.time > start / 2:
                 self.base = 0  # this VLC counts from the start of the original
         else:
             if self.vlc.duration:
-                self.lengths[video] = self.vlc.duration
+                self.lengths[video.link] = self.vlc.duration
             if self.goal > 1000:
                 await self.vlc.seek(self.goal)
         self.preparing, self.arrived = -1, time.monotonic()
         self.say("")
-        self.log(f"playing after {time.monotonic() - began:.1f}s")
-        if self.paused:
-            await self.order("pause")
 
     def sending(self):
         """VLC gets a link now."""
-        self.fetched, self.sent = False, self.generation
+        self.links.fetched, self.sent = False, self.generation
         self.vlc.turn("opening")
         self.keep_playing()
 
@@ -472,7 +394,7 @@ class Player:
         return self.base + self.vlc.position()
 
     def length(self):
-        known = self.lengths.get(self.wanted[0]) if self.wanted else None
+        known = self.lengths.get(self.wanted.link) if self.wanted else None
         return known or (0 if self.burned else self.vlc.duration)
 
     async def go(self, ms):
@@ -510,7 +432,7 @@ class Player:
         if self.vlc.phase != "idle":
             await self.close_video()
             self.say("")
-        self.forget()
+        self.links.forget()
         self.log("stopped")
 
     async def confirm(self, generation):
@@ -519,7 +441,7 @@ class Player:
             self.check(generation)
             if await self.vlc.starts():
                 return True
-            if self.fetched or self.vlc.has_video:  # still loading. In VLC's player, select would pause.
+            if self.links.fetched or self.vlc.has_video:  # still loading. In VLC's player, select would pause.
                 return True
             if attempt == 2:
                 try:
@@ -626,7 +548,7 @@ class Player:
         except Exception as e:
             self.log("could not stop VLC:", e or type(e).__name__)
         if generation == self.generation:  # otherwise the next video is already loading
-            self.forget()
+            self.links.forget()
 
     @property
     def is_preparing(self):
@@ -653,21 +575,3 @@ class Player:
     def position(self):
         # Stremio adds the starting point itself, because it expects a converted video that begins there.
         return max(0, self.vlc.position() - self.offset)
-
-
-def converted_link(video, subs, delay, audio, start):
-    """Stremio's own converter, which can draw subtitles into the picture and pick an audio track."""
-    query = {"video": video, "time": round(start / 1000)}
-    if subs:
-        query.update(subtitles=subs, subtitlesDelay=delay / 1000)
-    if audio:
-        query["audioTrack"] = audio
-    return "http://127.0.0.1:11470/casting/transcode.mp4?" + urlencode(query)
-
-
-def shift_subtitles(text, ms):
-    def move(m):
-        h, mi, s, sep, f = int(m[1] or 0), int(m[2]), int(m[3]), m[4], int(m[5])
-        t = max(0, ((h * 60 + mi) * 60 + s) * 1000 + f + int(ms))
-        return f"{t // 3600000:02}:{t // 60000 % 60:02}:{t // 1000 % 60:02}{sep}{t % 1000:03}"
-    return "\n".join(re.sub(r"(?:(\d+):)?(\d\d):(\d\d)([.,])(\d{3})", move, line) if "-->" in line else line for line in text.splitlines())

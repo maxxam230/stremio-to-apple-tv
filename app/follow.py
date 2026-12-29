@@ -19,8 +19,8 @@ import aiohttp
 import psutil
 
 import base
+from links import Video
 from media import Refused
-from player import Video
 
 SERVER = "http://127.0.0.1:11470"
 APP_NAMES = ("stremio-shell-ng.exe", "stremio.exe")
@@ -347,7 +347,7 @@ class Follower:
                 ended = p.vlc.why in ("ended", "tv") and length > 0 and length - s.at < 15000
                 log("the video ended" if ended else "the video was stopped" if p.vlc.why == "app" else "the video was stopped on the TV")
                 s.why = "ended" if ended else "app" if p.vlc.why == "app" else "tv"
-                p.forget()
+                p.links.forget()
             paused = p.paused or s.stage == "over"
             state.update(time=round(s.at), duration=round(p.length() or s.length), paused=paused, ended=ended, tracks=s.tracks,
                          loading=does == "loading" and s.stage != "choosing" and not paused)
@@ -455,7 +455,7 @@ class Follower:
     async def warm(self, player, video):
         """Find out where the link leads while Stremio is still choosing."""
         try:
-            await player.ask(video)
+            await player.links.ask(video)
         except Refused:
             pass  # the player finds out too, and says so
 
@@ -483,7 +483,7 @@ class Follower:
                 self.player.lengths[s.video] = s.length
             audio = [t for t in found["streams"] if t.get("track") == "audio"]
             if self.player:
-                self.player.tracks[s.video] = [t["index"] for t in audio]
+                self.player.links.tracks[s.video] = [t["index"] for t in audio]
             s.tracks = [{"id": n + 1, "type": "audio", "lang": t.get("language") or f"Track {n + 1}", "title": t.get("title") or t.get("language") or "", "codec": t.get("codec"),
                             "demux-channel-count": t.get("channels"), "index": t["index"], "first": n == 0} for n, t in enumerate(audio)]
         except (KeyError, TypeError, AttributeError):

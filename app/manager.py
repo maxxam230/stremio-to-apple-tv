@@ -130,7 +130,7 @@ class Manager:
             ours = follower.session is not None and follower.player is playing
             now = {"tv": playing.tv["id"], "name": playing.name, "state": playing.state(), "time": int(playing.place()), "duration": int(playing.length()),
                    "ours": ours, "info": follower.info if ours else {"name": playing.vlc.title}, "reload": bool(playing.wanted),
-                   "loaded": round(playing.source.loaded(), 2) if playing.source and playing.wanted and not playing.burned else 0,
+                   "loaded": round(playing.links.source.loaded(), 2) if playing.links.source and playing.wanted and not playing.burned else 0,
                    "choices": follower.choices() if ours else None}
         return {
             "message": self.message(),
@@ -227,7 +227,7 @@ class Manager:
                     self.follower.clear()
                 self.players.remove(p)
                 self.watchers.pop(p).cancel()
-                p.forget()
+                p.links.forget()
                 if p.vlc.connected:
                     await p.vlc.ws.close()
                 base.CONFIG["tvs"].remove(p.tv)

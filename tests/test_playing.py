@@ -14,9 +14,9 @@ import base
 import controls
 import dlna
 import follow
+import links
 import manager
 import media
-import player
 from pyatv.const import PowerState
 
 
@@ -187,7 +187,7 @@ class FromStremio(OnStage):
 class FromTheWindow(OnStage):
     async def playing(self, start=0):
         s = await self.set()
-        s.player.open(player.Video(s.film()), start)
+        s.player.open(links.Video(s.film()), start)
         await s.plays(start)
         return s
 
@@ -490,7 +490,7 @@ class StaysOpen(OnStage):
             await asyncio.sleep(3)
             await slow(link)
         s.player.remote.open = open
-        s.player.open(player.Video(s.film()))
+        s.player.open(links.Video(s.film()))
         await s.plays(seconds=2)
 
     def smooth(self, s):
@@ -788,7 +788,7 @@ class Trouble(OnStage):
         s = await self.set()
         s.player.CONNECT = 0.3
         s.patch(type(s.player.vlc), "answers", self.no_answer)
-        s.player.open(player.Video(s.film()))
+        s.player.open(links.Video(s.film()))
         await until(lambda: s.player.state() == "playing" and s.vlc.playing)
         return s
 
@@ -805,7 +805,7 @@ class Trouble(OnStage):
         await asyncio.sleep(2)
         self.assertEqual((s.vlc.count("button"), s.vlc.count("left VLC"), s.vlc.count("no picture")), (1, 0, 0))
         self.assertTrue(s.vlc.playing)
-        self.assertTrue(s.player.source.blocks)
+        self.assertTrue(s.player.links.source.blocks)
 
     async def test_following_stremio_survives_an_error(self):
         s = await self.playing()
@@ -823,7 +823,7 @@ class Trouble(OnStage):
 
     async def test_try_again_after_a_cast(self):
         s = await self.set()
-        s.player.wanted, s.player.trouble = player.Video(s.film()), "keeps-closing"
+        s.player.wanted, s.player.trouble = links.Video(s.film()), "keeps-closing"
         await s.press("play")
         await s.plays()
 

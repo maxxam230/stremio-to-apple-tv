@@ -85,10 +85,10 @@ def make_app(manager):
 
     async def share(request):
         token = request.match_info["token"]
-        player = next((p for p in players if token in p.shared), None)
+        player = next((p for p in players if token in p.links.shared), None)
         if player is None:
             raise web.HTTPNotFound()
-        player.fetched, item = True, player.shared[token]
+        player.links.fetched, item = True, player.links.shared[token]
         if isinstance(item, bytes):
             return web.Response(body=item, headers={"Content-Type": "text/plain; charset=utf-8"})
         if isinstance(item, media.Source):
