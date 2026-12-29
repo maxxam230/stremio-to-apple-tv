@@ -29,12 +29,17 @@ async def until(true, seconds=12, what=""):
         await asyncio.sleep(0.02)
 
 
+SIGNED = "/signed/a%28b%29.mkv?token=a%3D%3D&path=x%2Fy"
+SIGNED_TOO = "/signed/c%28d%29.mkv?token=b%3D%3D&path=z%2Fy"
+
+
 class Stage:
     def __init__(self, **vlc):
         self.vlc, self.runners, self.jobs, self.changes = FakeVlc(**vlc), [], [], []
         self.said = {}  # what the app last told Stremio's page
         self.ended = 0  # how often it said that the video ended
         self.subs, self.number, self.on_page = None, 0, None
+        self.refuses, self.refused, self.asked = 99, [], []  # what the servers that are strict have seen
 
     async def serve(self, app):
         runner = web.AppRunner(app, shutdown_timeout=0.1)
@@ -59,6 +64,18 @@ class Stage:
             begin = asked.start or 0
             return web.Response(body=part, status=206 if asked.start is not None else 200, headers={"Content-Range": f"bytes {begin}-{begin + len(part) - 1}/{len(film)}"})
 
+        async def refuse(request):
+            """A server that refuses the first requests, or all of them."""
+            self.refused.append(request.headers.get("User-Agent", ""))
+            return web.Response(status=403) if len(self.refused) <= self.refuses else await send(request)
+
+        async def signed(request):
+            """A server that only takes a link exactly as it was made. It leads to another one that does the same."""
+            self.asked.append(request.raw_path)
+            if request.raw_path == SIGNED:
+                raise web.HTTPFound(SIGNED_TOO)
+            return await send(request) if request.raw_path == SIGNED_TOO else web.Response(status=403)
+
         async def probe(_request):
             return web.json_response({"format": {"duration": FakeVlc.LENGTH / 1000}, "streams": [{"track": "audio", "index": n, "language": lang} for n, lang in ((1, "eng"), (2, "fra"))]})
 
@@ -67,6 +84,8 @@ class Stage:
         app = web.Application()
         app.router.add_get("/hlsv2/probe", probe)
         app.router.add_get("/s.srt", subtitles)
+        app.router.add_get("/refused.mkv", refuse)
+        app.router.add_get("/signed/{film}", signed)
         app.router.add_get("/{film}.mkv", send)
         self.films = f"http://{HERE}:{await self.serve(app)}"
         self.patch(follow, "SERVER", self.films)
@@ -90,6 +109,8 @@ class Stage:
             await runner.cleanup()
         for change in reversed(self.changes):
             change.stop()
+        if self.vlc.count("left VLC"):  # in no test at all
+            raise AssertionError(f"menu was pressed without a video, and that leaves VLC: {self.vlc.log}")
 
     def film(self, name="one"):
         return f"{self.films}/{name}.mkv"

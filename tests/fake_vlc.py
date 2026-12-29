@@ -20,7 +20,7 @@ class FakeVlc:
     KNOWS_LENGTH = 2  # seconds after the start. A skip before that crashes VLC.
     CLOSES = 1.2  # seconds. A video that comes sooner after the last one has sound but no picture.
 
-    def __init__(self, crash="", menu=True, ignores=0, crashes=1):
+    def __init__(self, crash="", menu=True, ignores=0, crashes=1, stop_takes=0):
         self.crash_on, self.menu_works = crash, menu  # crash: "", "seek" or "ended"
         self.ignores = ignores  # so many menu presses only hide what is on the screen
         self.crashes = crashes  # how often it quits on a skip
@@ -28,6 +28,8 @@ class FakeVlc:
         self.log = []  # what happened, as (word, value)
         self.sockets = set()
         self.open = True
+        self.stop_takes = stop_takes  # seconds between closing a video and "ended": VLC waits for the network then
+        self.media = False  # whether there has been a video since VLC opened. From then on it always answers.
         self.url, self.playing, self.at, self.stamp = None, False, 0, 0.0
         self.born = self.ended = 0.0
 
@@ -47,6 +49,15 @@ class FakeVlc:
         self.quit()
         await self.runner.cleanup()
 
+    @property
+    def url(self):
+        return self._url
+
+    @url.setter
+    def url(self, url):
+        self._url = url
+        self.media = self.media or url is not None
+
     def count(self, word):
         return sum(entry[0] == word for entry in self.log)
 
@@ -58,7 +69,7 @@ class FakeVlc:
 
     # -- what happens on the TV ----------------------------------------------
     def quit(self):
-        self.open, self.url, self.playing = False, None, False
+        self.open, self.url, self.playing, self.media = False, None, False, False
         for ws in list(self.sockets):
             if ws._req.transport:
                 ws._req.transport.abort()
@@ -88,17 +99,27 @@ class FakeVlc:
             self.log.append(("no picture", None))
         async with aiohttp.ClientSession() as session, session.get(url, headers={"Range": "bytes=0-999"}) as r:
             self.log.append(("fetched", r.status))
+        if not self.open:
+            return
+        # VLC says "play" as soon as it starts opening a link, before it knows whether there is a picture.
+        self.url = url
+        self.move(False, 0)
+        await self.push(type="play", currentTime=0)
         await asyncio.sleep(0.5)
-        if self.open:
-            self.url, self.born = url, time.monotonic()
-            self.move(True, 0)
-            await self.push(type="play", currentTime=0)
+        if self.url != url:
+            return
+        if r.status >= 400:
+            return await self.close()
+        self.born = time.monotonic()
+        self.move(True, 0)
 
     async def close(self):
         """The video ends, or someone closes it with the remote."""
         if self.url:
+            self.url, self.playing = None, False
+            await asyncio.sleep(self.stop_takes)
+            self.ended = time.monotonic()
             await self.push(type="ended")
-            self.url, self.playing, self.ended = None, False, time.monotonic()
 
     async def press(self, button):
         """A button on the TV remote."""
@@ -109,16 +130,17 @@ class FakeVlc:
             self.ignores -= 1
         elif button == "menu" and self.menu_works:
             if self.url:
-                await self.close()
+                self.jobs.append(asyncio.create_task(self.close()))  # the remote doesn't wait for it
             else:
                 self.log.append(("left VLC", None))
+                self.quit()
         elif button in ("play", "pause") and self.url:
             self.move(button == "play")
             await self.push(type=button, currentTime=self.now())
 
     # -- the websocket -------------------------------------------------------
     async def push(self, **message):
-        if self.url:
+        if self.media:  # also in its own menu, long after the video
             for ws in list(self.sockets):
                 try:
                     await ws.send_bytes(json.dumps(message).encode())
@@ -158,8 +180,8 @@ class FakeVlc:
                 self.jobs.append(asyncio.create_task(self.show(m["url"])))
         elif kind == "ended":
             if self.crash_on == "ended" and self.url:
-                self.crash(kind)
-            self.url, self.playing, self.ended = None, False, time.monotonic()
+                return self.crash(kind)
+            await self.close()
         elif self.url and kind in ("play", "pause"):
             self.move(kind == "play")
             await self.push(type=kind, currentTime=self.now())

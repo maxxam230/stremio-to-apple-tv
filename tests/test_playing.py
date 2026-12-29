@@ -1,8 +1,13 @@
 """Checks playing from start to end, on the stand-in for VLC."""
-from stage import Stage, until  # first: it locks the network and the settings file
+from stage import SIGNED, SIGNED_TOO, Stage, until  # first: it locks the network and the settings file
 import asyncio
+import shutil
+import subprocess
 import time
 import unittest
+from pathlib import Path
+
+from aiohttp import web
 
 import appletv
 import base
@@ -10,6 +15,7 @@ import controls
 import dlna
 import follow
 import manager
+import media
 import player
 from pyatv.const import PowerState
 
@@ -398,12 +404,49 @@ class StaysOpen(OnStage):
         await s.manager.release()
         self.assertEqual((s.vlc.count("button"), s.vlc.url), (0, "other"))
 
-    async def test_a_second_menu_press_when_the_first_only_hid_something(self):
+    async def test_menu_is_pressed_once_even_if_it_does_nothing(self):
         s = await self.playing(60_000, ignores=1)
         await s.stremio("audio", track=2)
         await until(lambda: s.vlc.count("open") == 2)
         await s.plays(62_000)
-        self.assertEqual((s.vlc.count("button"), s.vlc.count("ended"), s.vlc.count("left VLC"), s.vlc.count("no picture")), (2, 0, 0, 0))
+        self.assertEqual((s.vlc.count("button"), s.vlc.count("ended"), s.vlc.count("no picture")), (1, 1, 0))
+
+    async def test_a_vlc_that_closes_slowly(self):
+        s = await self.playing(60_000, stop_takes=2)
+        await s.stremio("audio", track=2)
+        await until(lambda: s.vlc.count("open") == 2)
+        await s.plays(62_000)
+        await s.press("stop")
+        await until(lambda: s.vlc.url is None and s.now["state"] == "stopped")
+        self.assertEqual((s.vlc.count("button"), s.vlc.count("ended"), s.vlc.count("no picture")), (2, 0, 0))
+
+    async def test_a_stop_lasts(self):
+        s = await self.playing()
+        await s.press("stop")
+        await until(lambda: s.vlc.url is None)
+        for _ in range(50):
+            await asyncio.sleep(0.1)
+            self.assertEqual((s.message["title"], s.player.vlc.status()), ("Stopped", "idle"))
+
+    async def test_no_video_after_stopping_on_the_tv(self):
+        s = await self.playing()
+        await s.knows_length()
+        await s.vlc.press("menu")
+        await until(lambda: s.message["title"] == "Stopped on the TV")
+        await asyncio.sleep(3)
+        self.assertEqual((s.message["title"], s.player.vlc.status()), ("Stopped on the TV", "idle"))
+        await s.stremio("stop", id=s.number)
+        await s.manager.release()
+        self.assertEqual([v for w, v in s.vlc.log if w == "button"], ["menu", "home"])
+
+    async def test_stopped_before_vlc_reacts(self):
+        s = await self.set()
+        s.link_stremio()
+        s.play_in_stremio()
+        await until(lambda: s.vlc.count("openURL"))
+        await s.press("stop")
+        await asyncio.sleep(4)
+        self.assertEqual((s.vlc.url, s.now["state"]), (None, "stopped"))
 
     async def test_a_busy_pc_does_not_think_that_vlc_is_closed(self):
         for ignores in (0, 1):
@@ -413,7 +456,7 @@ class StaysOpen(OnStage):
                 await s.stremio("audio", track=2)
                 await until(lambda: s.vlc.count("open") == 2)
                 await s.plays(62_000)
-                self.assertEqual((s.vlc.count("button"), s.vlc.count("no picture"), s.vlc.count("left VLC")), (1 + ignores, 0, 0))
+                self.assertEqual((s.vlc.count("button"), s.vlc.count("no picture")), (1, 0))
 
     async def test_opens_again_after_quitting_on_closing(self):
         s = await self.playing(crash="ended", menu=False)
@@ -576,6 +619,98 @@ class Trouble(OnStage):
         self.assertFalse(s.vlc.open)
 
 
+class Refused(OnStage):
+    """A server that doesn't give the video to this PC, or a video that VLC can't play."""
+
+    async def load(self, film, refuses=99):
+        s = await self.set()
+        s.refuses = refuses
+        s.link_stremio()
+        s.play_in_stremio(film)
+        return s
+
+    async def test_a_refused_video_never_reaches_vlc(self):
+        s = await self.load("refused")
+        seen = set()
+        end = time.monotonic() + 9
+        while time.monotonic() < end:
+            seen.add(s.message["title"])
+            await asyncio.sleep(0.05)
+        self.assertEqual(s.message["title"], "This stream doesn’t work")
+        self.assertEqual(seen - {"Ready"}, {"Loading on TV", "This stream doesn’t work"})
+        self.assertEqual((s.vlc.count("openURL"), len(s.refused)), (0, 3))
+        self.assertTrue(s.said["paused"])
+        s.refuses = 0
+        await s.press(s.message["do"])  # the button really tries again
+        await s.plays()
+
+    async def test_the_same_stream_picked_again(self):
+        s = await self.load("refused")
+        await until(lambda: s.player.trouble == "refused")
+        await s.stremio("stop", id=s.number)
+        s.refuses = 0
+        s.play_in_stremio("refused")
+        await s.plays()
+
+    async def test_refused_only_at_first(self):
+        s = await self.load("refused", refuses=2)
+        await s.plays()
+        self.assertEqual(s.vlc.count("openURL"), 1)
+
+    async def test_introduces_itself_as_a_player(self):
+        s = await self.load("refused", refuses=0)
+        await s.plays()
+        self.assertFalse([name for name in s.refused if "Python" in name or not name])
+
+    async def test_a_link_arrives_unchanged(self):
+        s = await self.set()
+        s.link_stremio()
+        s.number += 1
+        s.jobs.append(asyncio.create_task(s.stremio("load", id=s.number, url=s.films + SIGNED, start=0)))
+        await s.plays()
+        self.assertEqual(set(s.asked), {SIGNED, SIGNED_TOO})
+
+    async def test_vlc_can_not_play_it(self):
+        s = await self.set()
+        s.link_stremio()
+
+        async def broken(_request):
+            raise web.HTTPNotFound
+        s.patch(media.Source, "send", lambda _self, request: broken(request))  # it goes wrong only when VLC asks
+        s.play_in_stremio()
+        titles = set()
+        end = time.monotonic() + 7
+        while time.monotonic() < end:
+            titles.add(s.message["title"])
+            await asyncio.sleep(0.05)
+        self.assertEqual(titles - {"Ready"}, {"Loading on TV", "The video could not play"})
+
+
+class ThisPc(OnStage):
+    async def test_stremio_goes_on_before_the_tv_has_closed(self):
+        s = await self.set(stop_takes=2)
+        s.link_stremio()
+        s.play_in_stremio()
+        await s.plays()
+        told, js = [], s.follower.js
+
+        async def watch(code, *more, **options):
+            if ".state(" in code and "on: false" in code.replace('"', ""):
+                told.append((code, s.vlc.url is not None))
+            return await js(code, *more, **options)
+        s.follower.js = watch
+        await s.follower.choose("pc")
+        self.assertIn("here: true", told[0][0])
+        self.assertTrue(told[0][1])  # VLC still had the video
+        await until(lambda: s.vlc.url is None)
+        await until(lambda: s.message["title"] == "Stremio plays on this PC")
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node to run bridge.js")
+    def test_the_page_knows_that_it_plays(self):
+        done = subprocess.run(["node", str(Path(__file__).parent / "bridge_test.js")], capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
 class Phase(OnStage):
     async def asyncSetUp(self):
         self.vlc = (await self.set()).player.vlc
@@ -588,8 +723,27 @@ class Phase(OnStage):
 
     async def test_the_usual_way(self):
         self.vlc.turn("opening")
-        self.hear({}, {"type": "play", "currentTime": 0}, {}, {"type": "playing", "currentTime": 5}, {"type": "pause", "currentTime": 9}, {}, {"type": "ended"})
-        self.assertEqual(self.seen, ["opening", "playing", "loading", "playing", "paused", "idle"])
+        self.hear({}, {"type": "play", "currentTime": 0}, {}, {"type": "playing", "currentTime": 0}, {"type": "playing", "currentTime": 5}, {},
+                  {"type": "playing", "currentTime": 7}, {"type": "playing", "currentTime": 9}, {"type": "pause", "currentTime": 9}, {}, {"type": "ended"})
+        self.assertEqual(self.seen, ["opening", "loading", "playing", "loading", "playing", "paused", "idle"])
+
+    async def test_an_answer_without_a_video(self):
+        self.hear({}, {"type": "pause", "currentTime": 5}, {"type": "seekTo", "currentTime": 5})
+        self.assertEqual((self.seen, self.vlc.phase), ([], "idle"))
+        self.hear({"type": "playing", "currentTime": 5}, {"type": "playing", "currentTime": 9}, {"type": "ended"}, {"type": "pause"}, {})
+        self.assertEqual(self.seen, ["loading", "playing", "idle"])
+
+    async def test_play_alone_is_not_playing(self):
+        self.vlc.turn("opening")
+        self.hear({"type": "play", "currentTime": 0}, {"type": "playing", "currentTime": 0}, {"type": "playing", "currentTime": 0})
+        self.assertFalse(self.vlc.started.is_set())
+        self.hear({"type": "ended"})
+        self.assertEqual((self.vlc.phase, self.vlc.why), ("idle", "failed"))
+
+    async def test_a_late_end_of_the_last_video(self):
+        self.vlc.turn("opening")
+        self.hear({"type": "ended"})
+        self.assertEqual(self.vlc.phase, "opening")
 
     async def test_only_the_end_counts_while_closing(self):
         self.hear({"type": "play", "currentTime": 0})
@@ -602,7 +756,7 @@ class Phase(OnStage):
 
     async def test_why_it_ended(self):
         media = {"duration": 100_000}
-        self.hear({"type": "playing", "currentTime": 40_000, "media": media}, {"type": "ended"})
+        self.hear({"type": "playing", "currentTime": 39_000}, {"type": "playing", "currentTime": 40_000, "media": media}, {"type": "ended"})
         self.assertEqual(self.vlc.why, "tv")
         self.hear({"type": "playing", "currentTime": 95_000, "media": media}, {"type": "ended"})
         self.assertEqual(self.vlc.why, "ended")

@@ -12,8 +12,11 @@ from base import log
 class Vlc:
     """VLC's Remote Playback connection. Times are in milliseconds.
 
-    Its phase says what VLC does: idle, opening (a video was sent, but hasn't started), loading, playing, paused,
+    Its phase says what VLC does: idle, opening (a video was sent, but VLC hasn't reacted), loading, playing, paused,
     or closing. Only turn() changes it.
+
+    After its first video, VLC answers {} for as long as it is open, also in its own menu. So {} never means that
+    there is a video. It says "play" when it starts to open a link, also when that link turns out not to work.
     """
 
     places = {}  # Bonjour name -> (host, port), shared by all Apple TVs
@@ -27,7 +30,7 @@ class Vlc:
         self.closed_at = 0.0
         self.connecting = asyncio.Lock()
         self.clearing = asyncio.Lock()  # two at the same time would press menu twice, and that leaves VLC
-        self.heard = 0.0  # when VLC last answered. It only answers while it has a video.
+        self.heard = 0.0  # when VLC last answered. It stays silent until its first video.
         self.sent = {}  # what this PC asked for, and when
         self.aim = self.left = 0
         self.ignored = False  # whether it said "pause" when that seemed to be a late answer
@@ -36,11 +39,14 @@ class Vlc:
         self.on_quit = lambda: None  # VLC closed right after something that this PC asked for
         self.on_found = lambda: None  # it has a video that this PC sent before
         self.remaining = lambda: self.duration - self.position() if self.duration else None
-        self.phase, self.why = "idle", ""  # why the last video ended: ended, tv (someone stopped it), quit (VLC is gone) or app
+        self.phase, self.why = "idle", ""  # why the last video ended: ended, tv (someone stopped it), failed (it never had a picture), quit (VLC is gone) or app
         self.ours = False  # whether its video came from this PC
         self.was = "idle"  # the phase before it became idle
         self.time, self.stamp = 0, 0.0
-        self.started = asyncio.Event()
+        self.started = asyncio.Event()  # the video that this PC sent has a picture
+        self.over = asyncio.Event()  # there is no video any more. Stays set until the next one.
+        self.before = None  # the time in the last answer while loading. Once it moves, there is a picture.
+        self.still = 0.0  # when it last said that it plays while it should close
         self.reset()
 
     def reset(self):
@@ -60,7 +66,9 @@ class Vlc:
         if phase == self.phase:
             return
         self.mark(self.position())  # only a playing video moves on by itself
+        self.before = None
         if phase == "idle":
+            self.over.set()
             self.closed_at = time.monotonic()
             self.why, self.was, self.ours = why, self.phase, False
             if why != "quit":
@@ -70,6 +78,8 @@ class Vlc:
         elif phase == "opening":
             self.started.clear()
             self.ours = True
+        if phase != "idle":
+            self.over.clear()
         self.phase = phase
         self.on_change()
 
@@ -195,11 +205,18 @@ class Vlc:
             self.duration = duration
         if media.get("title"):
             self.title = str(media["title"])
-        if kind == "ended":
-            return self.gone("app" if self.phase == "closing" or self.asked("ended", within=5) else "tv")
-        if self.phase == "closing":
-            return  # only the end counts now
         at, before = m.get("currentTime"), self.phase
+        if kind == "ended":
+            if before == "opening":
+                return  # that was the last video
+            failed = self.ours and not self.started.is_set()
+            return self.gone("app" if before == "closing" or self.asked("ended", within=5) else "failed" if failed else "tv")
+        if before == "closing":  # only the end counts now
+            if kind == "playing":
+                self.still = time.monotonic()
+            return
+        if before == "idle" and kind not in ("play", "playing"):
+            return
         if kind in ("play", "playing", "pause", "seekTo") and isinstance(at, (int, float)):
             jump = at - self.position()
             if time.monotonic() > self.settled:
@@ -216,15 +233,20 @@ class Vlc:
             if late and ordered == "pause" and before == "paused":
                 return
             self.ignored = False
-            self.turn("playing")
+            moves = kind == "playing" and self.before is not None and isinstance(at, (int, float)) and at > self.before
+            if before == "paused" or moves:
+                self.turn("playing")
+            elif before != "playing":
+                self.turn("loading")
+                self.before = at
         elif kind == "pause" and before != "opening":
             self.ignored = late and ordered == "play" and before == "playing"
             if not self.ignored:
                 self.turn("paused")
+                if self.duration:
+                    self.started.set()  # someone was very quick
         elif not kind and before == "playing":
             self.turn("paused" if self.ignored and not late else "loading" if not self.ignored else before)
-        elif not kind and before == "idle":  # paused before this PC connected
-            self.turn("paused")
         if self.has_video and self.duration:
             if self.ours:
                 self.remember(self.duration)
@@ -280,53 +302,52 @@ class Vlc:
 
     async def starts(self, seconds=0.5):
         """Ask VLC what it does, and wait a moment for the video to start."""
-        await self.send(type="playing")
-        try:
-            return await asyncio.wait_for(self.started.wait(), seconds)
-        except asyncio.TimeoutError:
-            return False
+        for _ in range(round(seconds / 0.25)):
+            await self.send(type="playing")
+            if await happens(self.started, 0.25):
+                return True
+        return False
 
     async def clear(self):
-        """Close what is playing, and wait until VLC has really closed it. Returns how often menu was pressed."""
+        """Close what is playing, and wait until VLC has really closed it. Returns whether VLC has to be opened again,
+        because it isn't sure what the TV shows now."""
         async with self.clearing:
             return await self._clear()
 
     async def _clear(self):
-        presses = 0
+        unsure = False
+        if self.phase == "opening" and self.connected:  # menu would leave VLC as long as it has no video
+            for _ in range(10):
+                if self.phase != "opening":
+                    break
+                await asyncio.sleep(0.2)
         # VLC can crash when its connection is used to close a video, but not when the remote's back button does it.
-        if self.phase != "idle" and self.connected and self.remote.paired:
+        # Press only once: when VLC takes long to close, a second press would leave it.
+        if self.has_video and self.connected and self.remote.paired:
             self.turn("closing")
             try:
-                # The first press may only hide what is on the screen. Press again only while VLC still has the video.
-                while self.phase != "idle" and presses < 2:
-                    presses += 1
-                    await asyncio.wait_for(self.remote.press("menu"), self.remote.PATIENCE)
-                    await self.until_closed(1.2)
+                await asyncio.wait_for(self.remote.press("menu"), self.remote.PATIENCE)
             except Exception as e:
                 log(f"{self.tv['name']}: could not press back:", e or type(e).__name__)
-        if self.phase != "idle" and await self.send(type="ended"):
-            self.turn("closing")
-            await self.until_closed(3)
+            unsure = not await self.until_closed(4)
+        if self.has_video or (unsure and time.monotonic() - self.still < 1):  # it certainly still plays
+            if await self.send(type="ended"):
+                self.turn("closing")
+                await self.until_closed(3)
         rest = self.CLOSING - (time.monotonic() - self.closed_at)
         self.reset()  # before the pause, because someone may start something else during it
         if rest > 0:
             await asyncio.sleep(rest)
-        return presses
+        return unsure
 
     async def until_closed(self, seconds):
-        # Counts questions and not time, because this PC can stand still for a moment. Then the answers are only late.
-        unanswered = 0
+        """Wait for VLC to say that the video ended. Counts turns and not time, because this PC can stand still for a moment."""
         for _ in range(round(seconds / 0.2)):
-            sent = time.monotonic()
             await self.send(type="playing")
-            await asyncio.sleep(0.2)
-            if self.phase == "idle":
-                break
-            unanswered = 0 if self.heard >= sent else unanswered + 1
-            if unanswered >= 5:
-                self.gone("app")  # no answer means no video
-                break
+            if await happens(self.over, 0.2):
+                return True
         self.closed_at = time.monotonic()
+        return False
 
     async def seek(self, ms):
         """Skip. The first press goes out right away, and quick presses after it become one jump."""
@@ -369,3 +390,11 @@ class Vlc:
             self.settled = time.monotonic() + 3
             await self.send(type="seekTo", currentTime=int(sent))
             await asyncio.sleep(0.5)
+
+
+async def happens(event, seconds):
+    """Whether this happens within so many seconds."""
+    try:
+        return await asyncio.wait_for(event.wait(), seconds)
+    except asyncio.TimeoutError:
+        return False

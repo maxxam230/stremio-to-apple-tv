@@ -61,6 +61,7 @@ class Player:
         self.link_failures = 0
         self.prepared = 0.0
         self.opening = None  # the task that asks the TV to open VLC
+        self.room = None  # the task that opens VLC and closes the last video, when that began before the next one was known
         self.opened = False  # whether this app opened VLC, so it also closes it
         self.quit = -99.0  # when VLC last quit after something that this PC asked for
         self.hold = False  # pause as soon as it plays
@@ -228,13 +229,11 @@ class Player:
             except Exception as e:
                 self.log("could not load the subtitles:", e or type(e).__name__)
         self.check(generation)
-        following = await self.prepare()
+        room, self.room = self.room, None
+        following = room and await room and self.vlc.connected and self.vlc.phase == "idle" or await self.make_room()
         self.check(generation)
         if not following and not self.remote.paired:
             raise RemoteOff("VLC is not open, or its Remote Playback is off")
-        if following:
-            following = await self.close_video()
-        self.check(generation)
         self.vlc.mark(self.goal)
 
         convert_audio = False
@@ -286,6 +285,8 @@ class Player:
             tries, sent = 1, time.monotonic()
             for _ in range(90):
                 self.check(generation)
+                if self.vlc.why == "failed" and self.vlc.phase == "idle":
+                    raise RuntimeError("VLC could not open this video")
                 gone = not self.vlc.connected
                 if link and tries < 4 and (gone or (not self.fetched and time.monotonic() - sent > 8)):
                     # It quit, or was still busy closing the previous video and missed the new one.
@@ -360,11 +361,15 @@ class Player:
         return following
 
     async def make_ready(self):
-        """Open VLC and close the previous video, before the next one can be sent."""
+        """Something is going to play, but not known yet with which subtitles. Use that time."""
         self.begin()
         self.shown, self.base = None, 0
-        if await self.prepare():
-            await self.close_video()
+        self.room = asyncio.create_task(self.make_room())
+        await self.room
+
+    async def make_room(self):
+        """Open VLC and close the last video, so that the next one can be sent. Returns whether this PC can follow it."""
+        return await self.prepare() and await self.close_video()
 
     async def close_video(self):
         """Close the video, and make sure that VLC stays open. Returns whether this PC can follow it."""
@@ -375,10 +380,10 @@ class Player:
             return False
         if self.opening:
             await self.opening  # menu has to reach VLC, not another app
-        presses = await self.vlc.clear()
+        unsure = await self.vlc.clear()
         if not self.vlc.connected:
             self.log("VLC quit while closing the video, so it opens again")
-        return await self.prepare(presses > 1 or not self.vlc.connected)
+        return await self.prepare(unsure or not self.vlc.connected)
 
     async def stop_blind(self):
         """Without Remote Playback, the only way to stop a video is the button of the remote."""

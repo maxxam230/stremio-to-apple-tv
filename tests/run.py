@@ -24,6 +24,7 @@ def run(name):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     began, wanted = time.monotonic(), sys.argv[1] if len(sys.argv) > 1 else ""
     found = [n for n in names(unittest.defaultTestLoader.discover(str(HERE))) if wanted in n]
     # The ones with a stand-in mostly wait, so each gets a process. Those of test_app are quick, so they go per class.
