@@ -33,9 +33,9 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 
 | File | What it is for | Main parts |
 | --- | --- | --- |
-| `main.py` | Starts and stops everything | `main`, `serve`, `open_window`, `choose_port`, `is_this_app` |
+| `main.py` | Starts and stops everything | `main`, `serve`, `open_window`, `show_window`, `choose_port`, `is_this_app` |
 | `base.py` | Settings, log, addresses | `CONFIG`, `save_config`, `log`, `without_links`, `networks`, `address_for` |
-| `manager.py` | Owns the Apple TVs, the follower, phones and updates; builds the status that the window draws | `Manager.status`, `scan`, `pair`, `code`, `update` |
+| `manager.py` | Owns the Apple TVs, the follower, phones and updates; builds the status that the window draws | `Manager.status`, `message`, `warm_up`, `release`, `scan`, `pair`, `code` |
 | `server.py` | All HTTP routes and who may use them | `make_app`, `guard`, `controls_do`, `manage`, `window_open`, `share` |
 | `controls.py` | The one way to give a command, wherever it comes from | `Controls`: `player`, `do` |
 | `follow.py` | Follows Stremio | `Session`; `Follower`: `launch`, `run`, `set_up`, `tell`, `hear`, `load`, `show` |
@@ -48,7 +48,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `dlna.py` | Backup: shows up in Stremio's own cast menu | `Ssdp`, `act`, `watch_stremio` |
 | `keys.py` | Windows hotkeys while Stremio is in front during a cast (backup route only) | `StremioKeys` |
 | `phone.py` | Phone remote: pairing, checks, a status without links | `Phones` |
-| `update.py` | Looks for, checks and installs a new version | `check`, `read_release`, `download`, `swap`, `restart` |
+| `update.py` | Looks for, checks and installs a new version | `Updates`, `check`, `read_release`, `download`, `swap`, `restart` |
 | `window.html` | The window and the phone page: one file, plain JavaScript | `draw`, `settings`, `update`, `open`, `control` |
 | `version.py` | `VERSION` and `REPO` | |
 
@@ -66,6 +66,10 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 ## How long VLC stays open
 
 `Manager.warm_up` opens VLC when the app opens, and `Manager.release` closes it with `home` when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.close_video` closes a video with `menu` and makes sure that VLC is still there. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
+
+## The laptop wins
+
+`Controls.do` knows where a command came from. For 3 seconds after pause, play, skip, seek or stop on the laptop, a command from a phone that clashes raises `LaptopWins`. When the TV remote does the opposite in that time, `Controls.insist` gives the command again, at most twice. What Stremio does while it is still choosing doesn't count as the laptop. `Vlc.receive` ignores an opposite answer for 0.7 seconds, because it can be a moment behind. Every answer to a command holds the real position, so that a phone can correct its bar.
 
 ## Messages
 
@@ -85,7 +89,7 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 **Phone remote.** `Phones.invite` makes a QR code with a code that works once, for 10 minutes. The phone trades it for its own key; the PC only stores a fingerprint. Only the PC's own subnets get in, and the Host header is checked. `Phones.status` leaves out links and the log, and `Phones.command` only lets `CONTROLS` through.
 
-**Updates.** `update.check` reads the latest published GitHub release. The download has to match the size and SHA-256 that GitHub lists, and may only come from GitHub. `swap` renames the running .exe to "(previous)".
+**Updates.** `update.Updates` looks at the start, sooner again after a failure, and every hour, and `look` always answers in words. `update.check` reads the latest published GitHub release. The download has to match the size and SHA-256 that GitHub lists, and may only come from GitHub. `swap` renames the running .exe to "(previous)".
 
 **The window.** Edge in app mode. It keeps `/window` open (server-sent events). When that has been closed for 4 seconds, the app stops, through `Follower.release`.
 

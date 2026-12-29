@@ -1,5 +1,17 @@
 # Changes
 
+## 1.2.0
+
+- VLC opens when you open the app and closes when you close it. In between it stays open: when you skip, switch the audio track, or go to the next episode.
+- If VLC quits, the app opens it again faster and at the right spot. If it keeps quitting, the app says so.
+- The app always tells you what is going on, with one button to fix it. For example when Stremio isn't running, when the Apple TV can't be reached, or when someone stopped the video on the TV.
+- If the link to Stremio drops for a moment, the video just goes on.
+- Pause, stop and skip now also work while a video is still loading.
+- The laptop goes first: for 3 seconds after you press something on the laptop, a phone or the TV remote can't undo it.
+- The settings have four tabs: Apple TVs, Phones, Updates and Help.
+- Check for updates whenever you like. The app also looks every hour, and a dot on the settings button shows that an update is ready.
+- Opening the app twice brings back the window that is already open.
+
 ## 1.1.1
 
 - A new icon, also in the window and on your phone.

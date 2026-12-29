@@ -121,7 +121,7 @@ One function decides which message is shown, for the window and for phones: a ti
 - [x] `now` in `Manager.status` is only filled for a video of this app. That way an old video never hides a message again.
 - [x] While the link to Stremio is gone, the session stays for 10 seconds. After reconnecting, go on if `window.__tv.load.id` is still the same.
 - [x] On a phone: "Connecting…" without Wi-Fi, "Open the app on the PC" when the app is closed, "Stremio is not running on the PC". Opening Stremio is only possible on the laptop.
-- [ ] The app opened twice: the window that is there comes up, and it looks for an update again.
+- [x] The app opened twice: the window that is there comes up, and it looks for an update again.
 
 *On the stand-in, as tests:* Stremio closes during a video, VLC is left or stopped with the remote, the connection drops for a moment, VLC plays something else. Each time the message is right and the button works.
 
@@ -131,12 +131,12 @@ Files: `controls.py`, `vlc.py`, `phone.py`, `window.html`, tests.
 
 The laptop is the app's window, Stremio and the laptop keyboard.
 
-- [ ] For 3 seconds after pause, play, skip, seek or stop on the laptop, a phone command that clashes doesn't count. The phone shows "The laptop is in control" and jumps back to what is really happening. After that, the newest command wins. Volume never clashes.
-- [ ] Not everything from Stremio is a person: it also reports an audio track by itself, for example after a phone picked one. Only count pause, play, seek, skip and stop, and only once the video is past `choosing`.
-- [ ] The TV remote plays right after a pause on the laptop, or the other way around: send the laptop's command again, at most twice, and only within those 3 seconds.
-- [ ] VLC's answers can be a moment behind. For 0.7 s after a pause or play, ignore an answer that says the opposite.
-- [ ] A pause or skip while a video is loading is remembered and done when it plays.
-- [ ] A phone moves its time bar at once when you skip. If the skip was refused, or didn't happen, correct the bar right away instead of after 5 seconds.
+- [x] For 3 seconds after pause, play, skip, seek or stop on the laptop, a phone command that clashes doesn't count. The phone shows "The laptop is in control" and jumps back to what is really happening. After that, the newest command wins. Volume never clashes.
+- [x] Not everything from Stremio is a person: it also reports an audio track by itself, for example after a phone picked one. Only count pause, play, seek, skip and stop, and only once the video is past `choosing`.
+- [x] The TV remote plays right after a pause on the laptop, or the other way around: send the laptop's command again, at most twice, and only within those 3 seconds.
+- [x] VLC's answers can be a moment behind. For 0.7 s after a pause or play, ignore an answer that says the opposite.
+- [x] A pause or skip while a video is loading is remembered and done when it plays.
+- [x] A phone moves its time bar at once when you skip. If the skip was refused, or didn't happen, correct the bar right away instead of after 5 seconds.
 
 *On the stand-in, as tests:* a command from the laptop and one from a phone at the same time. The laptop wins and the phone gets the hint once.
 
@@ -144,13 +144,13 @@ The laptop is the app's window, Stremio and the laptop keyboard.
 
 Files: `window.html`, `update.py`, `manager.py`, tests.
 
-- [ ] Four tabs: **Apple TVs**, **Phones**, **Updates** (version, what's new, Check for updates), **Help** (Sound but no picture?, the log, Copy text).
-- [ ] **Show the owner a picture of the new settings before you build it further.**
-- [ ] "Check for updates" always answers: "You have the newest version", "Version X is ready", or "Could not reach GitHub" with the reason. It also shows an update that was ignored.
-- [ ] Look for updates at the start, again after 1, 5 and 15 minutes if that failed, and every hour while the app is open. GitHub allows 60 requests an hour without signing in.
-- [ ] A dot on the settings button when an update is ready. During a video only the dot; the pop-up comes when the video stops. A video that isn't ours no longer holds the pop-up back.
-- [ ] Update during a video: the button says "Stop the video and update".
-- [ ] Put this in one class in `update.py`, so `Manager` doesn't keep its own copy of the state.
+- [x] Four tabs: **Apple TVs**, **Phones**, **Updates** (version, what's new, Check for updates), **Help** (Sound but no picture?, the log, Copy text).
+- [x] **Show the owner a picture of the new settings before you build it further.**
+- [x] "Check for updates" always answers: "You have the newest version", "Version X is ready", or "Could not reach GitHub" with the reason. It also shows an update that was ignored.
+- [x] Look for updates at the start, again after 1, 5 and 15 minutes if that failed, and every hour while the app is open. GitHub allows 60 requests an hour without signing in.
+- [x] A dot on the settings button when an update is ready. During a video only the dot; the pop-up comes when the video stops. A video that isn't ours no longer holds the pop-up back.
+- [x] Update during a video: the button says "Stop the video and update".
+- [x] Put this in one class in `update.py`, so `Manager` doesn't keep its own copy of the state.
 
 *As tests:* a stand-in for GitHub offers a newer version, nothing newer, a wrong file, and no answer at all. Don't start the .exe on the owner's PC: it searches the home network, and it has no lock. GitHub starts it in the build.
 
