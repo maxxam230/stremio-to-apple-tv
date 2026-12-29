@@ -96,15 +96,10 @@ Files: `window.html`, `situation.py`, tests.
 
 - [ ] "This phone" next to the Apple TVs and "This PC". The laptop shows the phone by its name, and only while its page is open.
 - [ ] The video on top, the buttons that exist now below it, and full screen.
-- [ ] **"Tap to watch here."** When this phone is chosen and Stremio starts a video, the open page shows the poster, the title and one large button. The tap is needed anyway, because Safari doesn't start sound by itself. `situation.message` decides about this message, as always.
+- [ ] Choosing "This phone" is enough. Where Safari needs a tap before it plays with sound, the normal play button is there, and nothing extra.
 - [ ] The page never opens VLC or another app, also not when a video doesn't work. Then it says so, and offers the Apple TV.
-- [ ] When the phone was locked or the page was in the background, the message is there as soon as the page is seen again. The laptop shows "Open the remote on your phone" meanwhile.
 - [ ] Safari hides our own buttons in full screen and shows its own. What someone does there also has to reach the app.
 - [ ] Show the owner pictures before going on.
-
-### Why not a real notification on the locked phone
-
-Looked into, and left out. On an iPhone, a website can only send one when it was added to the home screen, and through Apple's servers ([WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)). MDN lists it as only for secure (https) pages, "in some or all" browsers ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API)). The phone page is plain http on the home network. Making it https needs a certificate that the iPhone trusts, so a domain name or something to install on every phone. A separate notification app would send what is being watched through someone else's server. Neither fits "simple, and only on the home network".
 
 ## Step 5: finish
 
@@ -121,4 +116,4 @@ Looked into, and left out. On an iPhone, a website can only send one when it was
 
 ## Decided by the owner
 
-On 29 December 2026: it is for at home, with the PC on. So route A. VLC must never open on the iPhone, and the phone should tell when there is something to watch: that became "Tap to watch here". This is not yet a yes to building; that comes after 1.2.2.
+On 29 December 2026: it is for at home, with the PC on. So route A. VLC must never open on the iPhone. No notifications, and no extra message in their place. This is not yet a yes to building; that comes after 1.2.2.
