@@ -30,4 +30,4 @@ Run from the code, the app never offers to install an update: there is no .exe t
 
 ## Where to look first
 
-`app/main.py` is where it starts. [architecture.md](architecture.md) describes every file and feature, and [plan-1.2.0.md](plan-1.2.0.md) is what comes next.
+`app/main.py` is where it starts. [architecture.md](architecture.md) describes every file and feature, and [plan-1.3.0.md](plan-1.3.0.md) is the proposal for what comes next.

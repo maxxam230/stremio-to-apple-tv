@@ -101,7 +101,7 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 ## The settings file
 
-`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures), `target`, `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window` and `ignored_update`. The pairing keys in it are secret.
+`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures, sent), `target`, `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window` and `ignored_update`. The pairing keys in it are secret.
 
 ## Environment variables for testing
 
