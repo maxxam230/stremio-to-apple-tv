@@ -1,6 +1,6 @@
 # Bugs in 1.2.0, seen on a real Apple TV
 
-Found on 29 December 2026: the owner tested the published 1.2.0, and the code was read and run on the stand-in afterwards. **No code has been changed yet.**
+Found on 29 December 2026: the owner tested the published 1.2.0, and the code was read and run on the stand-in afterwards. **No code has been changed yet.** The owner decided that Claude Code on their laptop fixes this, as version 1.2.1. That one can also test the update (see the end).
 
 How sure each cause is:
 
@@ -11,10 +11,20 @@ How sure each cause is:
 ## In short
 
 1. The app thinks that VLC still has a video after it was closed. That one mistake makes it leave VLC, say "Paused" and "VLC is playing something else", and makes stopping impossible.
-2. Some videos get a 403 (forbidden) when this app asks for them, while Stremio's own player may have them. The app hides that, and says "playing" and then "Stopped on the TV".
+2. Some videos get a 403 (forbidden) when this app asks for them, while Stremio's own player can play them. The app hides that, and says "playing" and then "Stopped on the TV".
 3. After switching to "This PC", Stremio thinks that the video is paused while it plays. So its pause button does nothing.
 
 The tests didn't see 1 and 2, because the stand-in is friendlier than the real VLC.
+
+## The test, run by run
+
+1. **Everything closed, then only the app.** VLC opened almost at once, Open Stremio worked, a film played. Another language: VLC quit and came back, "Stopped on the TV". Play: "VLC is playing something else", and nothing could be stopped. A series: VLC opened and closed, "VLC is playing something else". The status in the settings kept jumping.
+2. **App and Stremio started again, a series.** Nothing for a while, then VLC came and went. The log said "sent the video to VLC" and "playing after 9 s", while VLC showed its Local Network menu. The log had a 403.
+3. **VLC closed on the TV first, a series.** "Stopped on the TV", then "Paused". Play in Stremio jumped back to pause. The 403 was in the log of this run too.
+4. **"Sound but no picture", Start again.** VLC closed, the video was sent, "playing after 7 s", nothing on the TV.
+5. **"This PC".** VLC closed, and the same episode played on the laptop at once. Pausing it in Stremio didn't work.
+6. **Stremio alone first (fine), then the app.** Stremio had to restart once. The series was started with "This PC" still chosen, and then the TV was picked. VLC closed, opened, closed to the home screen, opened, waited, and ended in its menu: "Stopped on the TV". In the log: the 403, "sent the video to VLC", "playing after 8.9 s", "the video was stopped on the TV". Stremio's play button no longer worked.
+7. **Another film.** The log showed a 403 again, but after a while the film did play.
 
 ## What the owner saw, and why
 
@@ -29,6 +39,7 @@ The tests didn't see 1 and 2, because the stand-in is friendlier than the real V
 | Play in Stremio jumps back to pause at once | 2 |
 | "playing after 7 s" or "9 s", while nothing plays | 2 |
 | "Start again" sends the video, but nothing plays | 2 |
+| Picking the TV during a video: VLC closes, opens and closes | 1 and 2 |
 | Pause in Stremio does nothing after choosing "This PC" | 3 |
 
 ## Bug 1: the app sees a video that isn't there
@@ -61,10 +72,13 @@ On the stand-in, with only that answer changed: switching audio pressed `menu` t
 
 `Stremio: the video can't be loaded yet: 403, message='Forbidden'` is written in one place: `Follower.warm`, when `media.Source.open` asks for the video link itself. So **the server behind the link refuses this app**. It isn't the app's own server refusing the Apple TV: that has a guard with a 403 too, but it writes nothing in the log. The word "Stremio:" in front is misleading. If the link goes through Stremio's own local server, that one can also be passing on a 403.
 
-"This PC" gives the same link to Stremio's own player (mpv), and there the episode played. So the link is fine, and the difference is in how this app asks. Two differences are certain, which one matters is **open**:
+"This PC" gives the same link to Stremio's own player (mpv), and there the episode played. So the link works, and something differs in how or when this app asks. Why is **open**. In run 7 a video played although its log had a 403, so the refusal may also come and go. (`Source.open` runs again when VLC asks, so a second try can succeed.) The candidates:
 
-- **The app changes the link.** aiohttp rewrites a link before it sends it, and does the same after a redirect. Tried: `%28` becomes `(`, `%3D%3D` becomes `==`, `%2F` in a query becomes `/`. Servers that sign their links can refuse a changed one. This fits "a film worked, the series didn't". It is the first thing to fix.
-- **The app says that it is Python.** It sends `User-Agent: Python/... aiohttp/...`. Some servers refuse that.
+- **The app changes the link** (certain that it does, not that it matters). aiohttp rewrites a link before it sends it, and does the same after a redirect. Tried: `%28` becomes `(`, `%3D%3D` becomes `==`, `%2F` in a query becomes `/`. Servers that sign their links can refuse a changed one. This would refuse the same link every time.
+- **The app says that it is Python** (certain that it does). It sends `User-Agent: Python/... aiohttp/...`. Some servers refuse that, also every time.
+- **Too many questions at once** (a guess, fits run 7). `Follower.load` starts `probe`, which lets Stremio's server open the link, and `warm`, which opens it here, at the same moment. When the TV is picked during a video, the PC's player has only just let go of it. A server that allows one connection per link can refuse the second one for a moment.
+
+The new log line below tells them apart: if the same link is refused every time, it is one of the first two; if a second try works, it is the third.
 
 ### What the app does with it
 
@@ -75,7 +89,8 @@ On the stand-in, with only that answer changed: switching audio pressed `menu` t
 - [ ] Send links exactly as they came: `yarl.URL(link, encoded=True)` in `media.Source.request` and `media.relay`, and follow redirects the same way (`requote_redirect_url=False` on the session, and keep the direct link encoded).
 - [ ] Send a normal player's `User-Agent`. Don't copy headers from Stremio without looking at what is in them.
 - [ ] Log, without the link: the status, whether it went wrong at the first server or after a redirect, and whether that server is this PC. With that, one more test shows which difference it was.
-- [ ] `Source` remembers that a link was refused. Then nothing goes to VLC, and the window says "This stream doesn't work. Pick another one in Stremio." with **Try again**. (This is task 1 of the 1.3.0 proposal; it can't wait.)
+- [ ] After a 403, try twice more, after about 1 and 3 seconds, one request at a time. Start `probe` after `warm` has its answer if the log shows that the third candidate is right.
+- [ ] `Source` remembers that a link was refused after those tries. Then nothing goes to VLC, and the window says "This stream doesn't work. Pick another one in Stremio." with **Try again**. (This is task 1 of the 1.3.0 proposal; it can't wait.)
 - [ ] "Playing" only counts after a `playing` answer whose time moves. `play` alone means loading.
 - [ ] `ended` within a few seconds after sending, without a picture, means "could not play", never "Stopped on the TV".
 
@@ -99,6 +114,42 @@ Do this first, and see the tests fail:
 - [ ] A film server that answers 403, and one that checks that the link arrives unchanged.
 - [ ] `bridge.js`: after "This PC", the page knows that it isn't paused.
 
+How to make both bugs happen in `tests/fake_vlc.py`, as it was done for this report:
+
+```python
+# FakeVlc.__init__: whether there has been a video since VLC opened
+self.media = False
+# push(): answer while self.media, instead of while self.url
+# show(): self.media = True as soon as a video opens. For a refused link (r.status >= 400):
+self.media = True
+await self.push(type="play", currentTime=0)
+await asyncio.sleep(0.5)
+await self.push(type="ended")
+self.ended = time.monotonic()
+return
+# close(): first self.url, self.playing = None, False, then await asyncio.sleep(self.stop_takes), then push "ended"
+# quit(): self.media = False
+```
+
+Then play a film, send `audio` with track 2, play a second film, and stop. Look for "left VLC" in the log of the stand-in.
+
+## The update from 1.2.0 to 1.2.1
+
+This is the first real test of updating with the new settings. Read in the code of 1.2.0, not tried on Windows:
+
+- The app looks at the start and every hour. Opening the settings shows the version, and **Updates > Check for updates** always answers.
+- A video that is only a ghost (bug 1) doesn't hold the pop-up back, because it doesn't count as a video of this app.
+- After Yes it downloads, checks the size and SHA-256, keeps "Stremio to Apple TV (previous).exe", and starts the new version in the same window.
+- The update itself runs in the code of **1.2.0**. A mistake in that part can't be fixed by 1.2.1.
+
+What the owner does, after publishing 1.2.1:
+
+1. Open the installed 1.2.0, not a newly downloaded file. Within about 15 seconds the pop-up should show 1.2.1. If not: settings, Updates, Check for updates, and write down the answer.
+2. Press Yes. The button counts up, says "Restarting…", and the window comes back by itself.
+3. Check that the settings say 1.2.1, that the Apple TV is still paired, and that a film plays.
+
+If it fails: close the app and open "(previous).exe", or download the zip from the Releases page. The error in the pop-up and the log say what went wrong.
+
 ## Order
 
-Stand-in, bug 1, bug 2, bug 3, and then 1.2.1. Correct the rule about VLC's answers in `CLAUDE.md` and `docs/plan-1.2.0.md` in the same change. The first real test after that: a film, another language, a series, next episode, stop, "This PC", pause.
+Stand-in, bug 1, bug 2, bug 3, and then 1.2.1. Correct the rule about VLC's answers in `CLAUDE.md` and `docs/plan-1.2.0.md` in the same change. Never test on the real Apple TV yourself (rule 11): ask the owner. Their test: a film, another language, the series that failed, next episode, stop, "This PC", pause, and picking the TV again during a video.
