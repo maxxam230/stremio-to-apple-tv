@@ -149,7 +149,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
         await self.lose_stremio()
         await self.shows("Reconnecting to Stremio…")
         s.jobs.pop().cancel()
-        s.on_page = s.number
+        s.on_page = {"type": "load", "id": s.number, "url": s.film(), "start": 0}
         await s.follower.linked()
         self.assertTrue(s.follower.session)
         await self.shows("Playing on TV")
@@ -176,7 +176,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
         s = await self.playing()
         await s.follower.choose("pc")
         await self.shows("Stremio plays on this PC")
-        self.assertEqual(base.CONFIG["target"], "pc")
+        self.assertEqual(s.follower.target, "pc")
 
 
 if __name__ == "__main__":

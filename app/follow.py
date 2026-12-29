@@ -58,6 +58,7 @@ class Follower:
         Follower.current = self
         self.manager = manager
         self.page = Page(manager.session)
+        self.chosen = "pc"  # the id of an Apple TV, or pc. Every start of the app begins on this PC, so this isn't saved.
         self.on = False  # connected to Stremio's page
         self.state = "closed"  # on, or why not: closed, restart, starting, failed, unsupported, cut (closed during a video) or reconnecting
         self.dropped = 0.0  # when the link was lost
@@ -82,9 +83,8 @@ class Follower:
     # -- which TV --------------------------------------------------------------
     @property
     def target(self):
-        """The chosen Apple TV's id, "pc" for this PC, or None without Apple TVs."""
-        chosen, ids = self.config.get("target"), [p.tv["id"] for p in self.manager.players]
-        return chosen if chosen == "pc" or chosen in ids else ids[0] if ids else None
+        """The chosen Apple TV's id, or "pc" for this PC. Only a person changes it, with choose()."""
+        return self.chosen if self.manager.player(self.chosen) else "pc"
 
     def target_player(self):
         """The chosen Apple TV, or None on this PC."""
@@ -93,17 +93,17 @@ class Follower:
     async def choose(self, id):
         """Someone picked an Apple TV or this PC. A video that plays moves along, and goes on at the same spot."""
         before, came = self.player, self.target
-        self.config["target"] = id
-        base.save_config()
-        if id == "pc" and self.session and before:
+        self.chosen = id
+        if id == "pc":
+            plays = self.session is not None
             self.clear()
             try:  # Stremio first, because closing the video on the TV can take seconds
-                await self.page.js("window.__tv && window.__tv.state({on: false, here: true})")
+                if plays and self.on:
+                    await self.page.js("window.__tv && window.__tv.state({on: false, here: true})")
             finally:
-                await before.halt()
+                await self.manager.leave_tvs()
             return
-        if self.on and not self.session and came == "pc" and id != "pc":
-            await self.page.js("window.__tv && window.__tv.state({on: true, id: null, move: true})")
+        if self.on and not self.session and came == "pc" and await self.moves():
             return
         if self.session and before:
             at, paused, self.moving = before.place(), before.paused, True
@@ -115,6 +115,13 @@ class Follower:
             player = self.target_player()
             if player:
                 asyncio.create_task(self.manager.warm_up(player))
+
+    async def moves(self):
+        """Whether Stremio gives its video on this PC to the TV that was just picked. Then VLC opens for that."""
+        try:
+            return await self.page.js("window.__tv && window.__tv.move()")
+        except (RuntimeError, asyncio.TimeoutError, ConnectionError):
+            return False  # the page is just loading
 
     # -- the link with Stremio -------------------------------------------------
     async def launch(self):
@@ -177,7 +184,11 @@ class Follower:
         self.on, self.state, self.launched = True, "on", 0.0
         log("connected, what you play goes to the TV")
         s = self.session
-        if s and await self.page.js("window.__tv && window.__tv.load ? window.__tv.load.id : null") != s.id:
+        text = await self.page.js("window.__tv && window.__tv.load ? (({id, url, start}) => JSON.stringify({type: 'load', id, url, start}))(window.__tv.load) : null") if s else None
+        now = json.loads(text) if text else None
+        if s and now and now["id"] != s.id:
+            await self.hear(now)  # the next video began while there was no link
+        elif s and not now:
             await self.let_go()
         elif s and s.stage == "choosing":  # that was interrupted
             self.show(s.at)

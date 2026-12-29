@@ -24,8 +24,8 @@ class Facts:
 
 # what Stremio does -> title, text, button, what the button does, and the title on a phone
 STREMIO = {
-    "closed": ("Stremio is not running", "Open it, and play something. It goes straight to your TV.", "Open Stremio", "stremio", "Stremio is not running on the PC"),
-    "restart": ("Stremio has to restart once", "It was opened before this app. After that, whatever you play goes to your TV.", "Restart Stremio", "stremio", "Stremio has to restart on the PC"),
+    "closed": ("Stremio is not running", "Open it, play something, and pick your TV.", "Open Stremio", "stremio", "Stremio is not running on the PC"),
+    "restart": ("Stremio has to restart once", "It was opened before this app. After that, you can pick your TV.", "Restart Stremio", "stremio", "Stremio has to restart on the PC"),
     "starting": ("Opening Stremio…", "This can take a few seconds.", "", "", "Opening Stremio…"),
     "failed": ("That didn’t work", "Stremio opened, but the app can’t find its page.", "Try again", "stremio", "Stremio is not linked on the PC"),
     "unsupported": ("This Stremio can’t be linked", "Update Stremio, or use its cast button.", "Try again", "stremio", "Stremio is not linked on the PC"),

@@ -2,6 +2,7 @@
 
 ## 2.0.0
 
+- Everything starts on "This PC". The TV is only used once you pick it, and then it stays: also for the next episode. Pick "This PC" again, and VLC closes on the TV.
 - Stricter checks.
 
 ## 1.2.2

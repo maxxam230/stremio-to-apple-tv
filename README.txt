@@ -12,10 +12,10 @@ ON THE PC, ONCE
    and Add, and type the code the TV shows.
 
 EVERY TIME
-1. Open the app. It opens VLC on the TV. Then press Open Stremio, or Restart Stremio if it was
-   already open.
-2. Pick the TV at the top left, or "This PC". The app remembers your choice.
-3. Play something in Stremio. It starts on the TV. You don't need the cast button, and the next
+1. Open the app. Then press Open Stremio, or Restart Stremio if it was already open.
+2. Every start begins on "This PC". Pick the TV at the top left when you want it. Then VLC opens there,
+   and a video that already plays moves to the TV. Pick "This PC" to go back: VLC closes again.
+3. Play something in Stremio. It starts on the TV that you picked. You don't need the cast button, and the next
    episode goes to the TV too.
 4. Keep the app's window open while you watch. You can minimize it. Closing it stops the video,
    and closes VLC on the TV too. The app never starts by itself.

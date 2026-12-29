@@ -75,7 +75,7 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 ## How long VLC stays open
 
-`Manager.warm_up` opens VLC when the app opens, and `Manager.release` closes it with `home` when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.make_room` opens VLC and closes the last video, and is the only place that does so before a new one. `Vlc.clear` presses `menu` once and waits up to 12 seconds (`Vlc.PATIENCE`) until VLC says `ended`. That is the only proof that its screen is gone: a video that is sent sooner has sound but no picture. If it doesn't come, `Player.close_video` goes to the home screen and opens VLC again. The websocket's `ended` is only used when VLC still plays 4 seconds after `menu`, and for "Sound but no picture" (`Player.distrust`), because `menu` leaves VLC when it has no screen. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
+Every start begins on this PC (`Follower.chosen`, which isn't saved), and nothing on a TV is touched before someone picks it. `Follower.choose` picks one. Then `Manager.warm_up` opens VLC, or `tv.move` in `bridge.js` sends the video that plays on the PC there. `Manager.leave_tvs` closes VLC with `home` (`Player.leave`) when someone picks "This PC" or when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.make_room` opens VLC and closes the last video, and is the only place that does so before a new one. `Vlc.clear` presses `menu` once and waits up to 12 seconds (`Vlc.PATIENCE`) until VLC says `ended`. That is the only proof that its screen is gone: a video that is sent sooner has sound but no picture. If it doesn't come, `Player.close_video` goes to the home screen and opens VLC again. The websocket's `ended` is only used when VLC still plays 4 seconds after `menu`, and for "Sound but no picture" (`Player.distrust`), because `menu` leaves VLC when it has no screen. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
 
 ## The laptop wins
 
@@ -101,7 +101,7 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 **Subtitles from add-ons.** Only a `vlc-x-callback://` link can carry them. The Apple TV may ask "Open in VLC?", which `Player.confirm` answers with one press of select. If a TV keeps refusing (`link_failures`), Stremio's converter draws them into the picture. `Player.subtitles` makes them UTF-8 and applies the delay. Subtitles inside the file are for the TV remote.
 
-**Several Apple TVs.** `config["target"]` is the chosen one, or `"pc"`. `Follower.choose` moves a playing video, at the same spot. With "This PC", Stremio goes on first, and then the TV closes its video.
+**Several Apple TVs.** `Follower.target` is the chosen one, or `"pc"`. Only `Follower.choose` changes it, for a person. It moves a playing video, at the same spot. With "This PC", Stremio goes on first, and then the TV closes its video and VLC. When a video is wanted there again in the meantime, VLC stays open. When only the link with Stremio drops, the page waits 15 seconds before it goes on by itself on the PC (`gone` in `bridge.js`), and after the link is back `Follower.linked` picks up a next episode that began without it.
 
 **The bar.** In the window, `#bar` is an invisible slider under the drawn line (`.track`), which lets the mouse through. Stremio only hears one length per video (`tv.length` in `bridge.js`), also when the video goes to the PC and back: it takes a changing length for live television.
 
@@ -121,7 +121,7 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 ## The settings file
 
-`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures, sent), `target`, `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window` and `ignored_update`. The pairing keys in it are secret.
+`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures, sent), `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window` and `ignored_update`. The pairing keys in it are secret.
 
 ## Environment variables for testing
 

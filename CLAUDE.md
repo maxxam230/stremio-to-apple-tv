@@ -26,7 +26,7 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 
 1. **Plan first** before a big change. When something is unclear, ask.
 2. **No duplicate methods.** Before writing one, search for one that does it. Shared behaviour lives in one place: one way to pause, one to skip, one to close a video, one place that decides which message is shown. If two methods look alike, merge them in the same change.
-3. **VLC opens only when the app opens, and closes only when the app closes.** Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
+3. **VLC opens when someone picks a TV. It closes when the app closes, or when someone picks "This PC" again. In between it never closes.** Every start of the app begins on "This PC", and nothing on a TV is touched before someone picks it. Only a person changes which TV is picked. Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
 4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
 5. The app never starts by itself and never runs in the background. Closing its window stops it.
 6. Safe, and only on the home network. Never make anything reachable from outside, and never open the controls to a device that isn't paired.

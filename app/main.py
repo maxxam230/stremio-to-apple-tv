@@ -46,11 +46,7 @@ async def serve(ready):
         if sys.platform == "win32":
             StremioKeys(manager, asyncio.get_running_loop()).start()
 
-        async def warm_up():
-            await manager.refresh_addresses()
-            await asyncio.gather(*(manager.warm_up(p) for p in manager.players))
-
-        keep.append(asyncio.create_task(warm_up()))
+        keep.append(asyncio.create_task(manager.refresh_addresses()))
         closed, started = 0, time.monotonic()
         # A reload closes the connection for a moment, so only stop once the window is really gone.
         while closed < 4:

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+import base
 import dlna
 import links
 import manager
@@ -151,6 +152,124 @@ class Refused(OnStage):
 
 
 class ThisPc(OnStage):
+    """Every start begins on this PC. A TV is only used once someone picks it, and then it stays."""
+
+    async def test_always_starts_on_this_pc(self):
+        s = await self.set()
+        base.CONFIG["target"] = "tv"  # an older version kept the choice
+        fresh = manager.Manager(s.session)
+        self.addCleanup(lambda: [job.cancel() for job in fresh.watchers.values()])
+        self.assertEqual((fresh.follower.target, fresh.follower.target_player()), ("pc", None))
+        for p in fresh.players:
+            await fresh.warm_up(p)
+        fresh.follower.on = True
+        await fresh.follower.hear({"type": "load", "id": 1, "url": s.film(), "start": 0})
+        await asyncio.sleep(1.5)
+        await fresh.release()
+        self.assertEqual(s.vlc.log, [])
+
+    async def test_picking_a_tv_opens_vlc(self):
+        s = await self.set()
+        s.link_stremio()
+        s.vlc.quit()
+        s.follower.chosen = "pc"
+        await s.follower.choose("tv")
+        await until(lambda: s.vlc.open and s.player.vlc.connected)
+        self.assertEqual(s.message["title"], "Ready")
+
+    async def test_the_video_on_the_pc_moves_to_the_tv(self):
+        s = await self.set()
+        s.link_stremio()
+        s.follower.chosen = "pc"
+
+        def moves():
+            s.play_in_stremio(start=100_000)
+            return True
+        s.moves = moves
+        await s.follower.choose("tv")
+        await s.plays(100_000)
+        self.assertEqual(s.vlc.count("open"), 1)
+
+    async def test_picking_this_pc_closes_vlc(self):
+        s = await self.set()
+        s.link_stremio()
+        s.follower.chosen = "pc"
+        await s.follower.choose("tv")
+        await until(lambda: s.player.opened)
+        s.play_in_stremio()
+        await s.plays()
+        await s.follower.choose("pc")
+        self.assertEqual((s.vlc.url, [v for w, v in s.vlc.log if w == "button"]), (None, ["menu", "home"]))
+        await s.follower.choose("tv")  # and once more
+        s.play_in_stremio("two")
+        await s.plays()
+
+    async def test_this_pc_without_a_video_closes_vlc_too(self):
+        s = await self.set()
+        await s.manager.warm_up(s.player)
+        await s.follower.choose("pc")
+        self.assertEqual([v for w, v in s.vlc.log if w == "button"], ["home"])
+        await s.follower.choose("pc")
+        self.assertEqual(s.vlc.count("button"), 1)
+
+    async def test_this_pc_leaves_another_video_alone(self):
+        s = await self.set()
+        await s.manager.warm_up(s.player)
+        s.vlc.url = "other"
+        s.vlc.move(True, 0)
+        await until(lambda: s.player.vlc.has_video)
+        await s.follower.choose("pc")
+        self.assertEqual((s.vlc.count("button"), s.vlc.url), (0, "other"))
+
+    async def test_changing_your_mind(self):
+        s = await self.set(stop_takes=2)
+        s.link_stremio()
+        s.play_in_stremio()
+        await s.plays()
+        away = asyncio.create_task(s.follower.choose("pc"))
+        await asyncio.sleep(0.5)
+        await s.follower.choose("tv")
+        s.play_in_stremio("two", start=60_000)
+        await s.plays(60_000)
+        await away
+        await asyncio.sleep(1)
+        self.assertTrue(s.vlc.playing)
+        self.assertEqual((s.follower.target, s.vlc.count("no picture"), s.vlc.front), ("tv", 0, True))
+
+    async def test_it_stays_on_the_tv(self):
+        s = await self.set(crash="seek")
+        s.link_stremio()
+        s.play_in_stremio()
+        await s.plays()
+        await s.knows_length()
+        await s.stremio("skip", by=30_000)  # VLC quits
+        await until(lambda: s.vlc.count("crash") == 1)
+        await s.stremio("stop", id=s.number)
+        s.play_in_stremio("missing")  # an error
+        await asyncio.sleep(1)
+        await s.stremio("stop", id=s.number)
+        s.player.remote.reachable = False
+        s.follower.on = False
+        s.patch(stremio, "running", lambda: [])
+        await s.follower.look()
+        self.assertEqual(s.follower.target, "tv")
+
+    async def test_a_removed_tv_means_this_pc(self):
+        s = await self.set()
+        await s.manager.remove("tv")
+        self.assertEqual(s.follower.target, "pc")
+
+    async def test_the_next_episode_while_the_link_was_gone(self):
+        s = await self.set()
+        s.link_stremio()
+        s.play_in_stremio()
+        await s.plays()
+        s.on_page = {"type": "load", "id": 77, "url": s.film("two"), "start": 30_000}
+        await s.follower.linked()
+        await until(lambda: s.vlc.count("open") == 2)
+        await s.plays(30_000)
+        self.assertEqual(s.follower.session.id, 77)
+
     async def test_stremio_goes_on_before_the_tv_has_closed(self):
         s = await self.set(stop_takes=2)
         s.link_stremio()

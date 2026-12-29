@@ -258,12 +258,16 @@ class Manager:
 
     async def release(self, home=True):
         """The app closes, or restarts for an update. Then VLC stays open."""
+        await self.follower.release()
+        await self.leave_tvs(home)
+
+    async def leave_tvs(self, home=True):
+        """Close our video and VLC everywhere, except where someone uses something else."""
         async def leave(player):
             try:
                 await asyncio.wait_for(player.leave(home), 6)
             except Exception as e:
                 player.log("could not close VLC:", describe(e))
-        await self.follower.release()
         await asyncio.gather(*(leave(p) for p in self.players))
 
     async def refresh_addresses(self):

@@ -62,6 +62,7 @@ class Player:
         self.generation = 0  # goes up with every new video and every stop
         self.preparing = -1  # the generation of the video that is on its way
         self.stopping = None
+        self.leaving = False  # whether VLC is closing, because the app closes or this PC was picked
         self.started = 0.0
         self.trouble, self.detail = "", ""  # what is wrong: unreachable, remote-off, reopening, keeps-closing, confirm, refused or failed
 
@@ -303,6 +304,7 @@ class Player:
 
     async def prepare(self, again=False):
         """Make sure that VLC is open and in front. Returns whether this PC can follow it."""
+        self.leaving = False
         if self.remote.paired and (again or not (self.vlc.connected and (self.vlc.has_video or time.monotonic() - self.prepared < 10))):
             self.opening = asyncio.create_task(self.open_vlc())
             # If VLC answers, it is open already. Then the TV only has to bring it to the front, in the meantime.
@@ -383,17 +385,27 @@ class Player:
             self.log("closing the video from last time")
             asyncio.create_task(self.halt())
 
-    async def leave(self, home):
-        """The app closes: this PC sends the video, so it can't go on. VLC closes too, unless someone uses something else."""
+    async def leave(self, home=True):
+        """The app closes, or this PC was picked. VLC closes too, unless someone uses something else, or a video is wanted
+        here again in the meantime."""
+        self.leaving = True
+        if self.stopping:
+            self.stopping.cancel()
+            self.stopping = None
         if self.shown or self.is_preparing or self.vlc.ours:
             self.generation += 1
+            self.shown = None
+            self.wish(False)
+            self.links.forget()
             if not await self.stop_blind():
-                try:
-                    await asyncio.wait_for(self.vlc.clear(), 4)
-                except asyncio.TimeoutError:
-                    pass  # it goes on closing by itself
-        if home and self.opened and not self.vlc.has_video and self.vlc.connected and await self.vlc.answers(self.remote.host, self.vlc.port):
+                # Not ended after 4 seconds: the next video has to wait until this one is really closed.
+                await asyncio.wait({asyncio.create_task(self.vlc.clear())}, timeout=4)
+        there = home and self.opened and not self.vlc.has_video and self.vlc.connected and await self.vlc.answers(self.remote.host, self.vlc.port)
+        if there and self.leaving:
+            self.opened, self.prepared = False, -99.0  # so the next video opens it again
             await self.remote.press("home")
+        if self.leaving:
+            self.say("")
 
     def place(self):
         """Where the video is, in the original."""

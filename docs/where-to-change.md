@@ -10,12 +10,12 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | A colour | `window.css`, at the top under `:root` | | The phone uses the same colours. `PAIR_PAGE` in `phone.py` has its own. |
 | What a command does | `controls.py`: `Controls.do`, and then the same name in `Follower` and `Player` | `test_in_charge.py` | Both have it: `Follower` for a video from Stremio, `Player` for any other. |
 | Who wins when two people press something | `controls.py`: `CLASHES`, `IN_CONTROL`. `Player.insist` for the TV remote. | `test_in_charge.py`: `TheLaptopWins`, `Paused` | VLC also pauses by itself. That is not a person. |
-| Which TV is chosen | `follow.py`: `target`, `choose` | `test_starting.py` | |
+| Which TV is chosen | `follow.py`: `chosen`, `target`, `choose` | `test_starting.py`: `ThisPc` | Every start begins on this PC. |
 | Skipping | `Player.skip` and `go`, `Vlc.seek` and `gather` | `test_skipping.py` | Moving before VLC knows the length crashes it. |
 | Subtitles | `links.py`: `subtitles`. Which ones: `info_loop` in `follow.py`, from `info` in `bridge.js`. | `test_audio_and_subtitles.py` | Only a link to VLC can carry them. |
 | Audio tracks | `links.py`: `pick_track`. In the file: `Source.only_audio` in `media.py`. | `test_audio_and_subtitles.py`, `test_app.py` | Never change the length of a file while sending it. |
 | Loading ahead | `media.py`: `Source`, with `AHEAD` and `KEEP` | `test_app.py` | Ask for links with `media.fetch`. |
-| When VLC opens and closes | `Manager.warm_up`, `Manager.release`, `Player.prepare`, `Player.leave` | `test_stopping.py`: `StaysOpen` | Rule 3 in `CLAUDE.md`. |
+| When VLC opens and closes | `Manager.warm_up`, `Manager.leave_tvs`, `Player.prepare`, `Player.leave` | `test_stopping.py`: `StaysOpen` | Rule 3 in `CLAUDE.md`. |
 | Closing one video before the next | `Player.close_video`, `Vlc.clear` | `test_stopping.py`, `test_audio_and_subtitles.py`: `SlowToClose` | Read the traps in `CLAUDE.md` first. |
 | What Stremio hears | `Follower.tell`, and `tv.state` in `bridge.js` | `bridge_test.js`, and by hand `real_stremio.py` | One length per video. |
 | How Stremio is found and opened | `stremio.py` | `real_stremio.py`, by hand | |

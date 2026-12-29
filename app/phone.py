@@ -112,7 +112,7 @@ class Phones:
         """A QR code for the app's window."""
         now, code = time.monotonic(), secrets.token_urlsafe(16)
         self.codes = {code: now + CODE_LIFE}  # a new code replaces the one before
-        player = self.manager.follower.target_player()
+        player = self.manager.follower.target_player() or next(iter(self.manager.players), None)  # the network where the TV is
         link = f"http://{base.address_for(player.remote.host if player else '')}:{base.PORT}/phone/pair/{code}"
         out = io.BytesIO()
         segno.make(link, error="m", micro=False).save(out, kind="svg", xmldecl=False, svgns=True, scale=1, border=4, omitsize=True, dark="#110d1b", light="#fff")

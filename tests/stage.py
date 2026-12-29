@@ -41,6 +41,7 @@ class Stage:
         self.said = {}  # what the app last told Stremio's page
         self.ended = 0  # how often it said that the video ended
         self.subs, self.number, self.on_page = None, 0, None
+        self.moves = lambda: False  # what Stremio does with its video on the PC when a TV is picked
         self.refuses, self.refused, self.asked = 99, [], []  # what the servers that are strict have seen
 
     async def serve(self, app):
@@ -97,6 +98,7 @@ class Stage:
         self.session = media.new_session()
         self.manager = manager.Manager(self.session)
         self.player, self.follower = self.manager.players[0], self.manager.follower
+        self.follower.chosen = "tv"  # as if someone picked it. The app itself starts on this PC.
         self.patch(base, "PORT", await self.serve(server.make_app(self.manager)))
 
     async def stop(self):
@@ -161,8 +163,10 @@ class Stage:
                 said = json.loads(re.sub(r"(?<=[{ ])(\w+):", r'"\1":', code[code.index(".state(") + 7:-1]))
                 self.ended += bool(said.get("ended"))
                 self.said = said
-            elif "load.id" in code:
-                return self.on_page
+            elif "tv.load" in code:
+                return json.dumps(self.on_page) if self.on_page else None
+            elif ".move(" in code:
+                return self.moves()
             elif ".info()" in code:
                 return json.dumps({"id": self.number, "chosen": True, "settled": self.subs is None, "subs": self.subs, "name": "A film"})
         self.follower.page.js, self.follower.on, self.follower.state = js, True, "on"

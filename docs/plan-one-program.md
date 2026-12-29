@@ -94,16 +94,18 @@ Finished, on 29 December 2026. The end of it has the tag `step-0`.
 
 ## Step 1: always start on "This PC"
 
-- [ ] Every start of the app begins on "This PC", whatever was chosen last time. Also after an update of the app.
-- [ ] `Follower.target` falls back to the first Apple TV when nothing is chosen, or when the chosen one was removed. That becomes "This PC".
-- [ ] Picking a TV opens VLC there. `Follower.choose` already does that through `warm_up`. Nothing on the TV is touched before that: someone may be watching something else.
-- [ ] Once picked, the TV stays picked: the next episode, another video, an error, a TV that can't be reached, VLC that quits, Stremio that restarts. Only a person changes it, or a new start of the app.
-- [ ] Check `here()` in `bridge.js`: it goes on with the video on the PC when someone presses play and the app is silent for 8 seconds. That is right when the app is gone, but not when only the link drops for a moment.
-- [ ] Picking "This PC" again closes VLC in the same way as `Manager.release`: only when this app opened it and nothing else plays in it.
+- [x] Every start of the app begins on "This PC", whatever was chosen last time. Also after an update of the app.
+- [x] `Follower.target` falls back to the first Apple TV when nothing is chosen, or when the chosen one was removed. That becomes "This PC".
+- [x] Picking a TV opens VLC there. `Follower.choose` already does that through `warm_up`. Nothing on the TV is touched before that: someone may be watching something else.
+- [x] Once picked, the TV stays picked: the next episode, another video, an error, a TV that can't be reached, VLC that quits, Stremio that restarts. Only a person changes it, or a new start of the app.
+- [x] Check `here()` in `bridge.js`: it goes on with the video on the PC when someone presses play and the app is silent for 8 seconds. That is right when the app is gone, but not when only the link drops for a moment.
+- [x] Picking "This PC" again closes VLC in the same way as `Manager.release`: only when this app opened it and nothing else plays in it.
 
 *Tests:* a settings file with a TV in `target` still starts on "This PC" and sends nothing to that TV. After picking a TV, each case above leaves `target` alone.
 
 **The agent checks on the laptop**, with the stand-in for VLC as the TV: the app opens on "This PC" and nothing is sent to the TV. After switching, VLC opens and the video moves there. The next episode, an error and a restart of Stremio leave it on the TV.
+
+**How it went:** 174 tests OK, and `measure.py` as before. Found on the way: changing your mind while VLC still closes gave sound without a picture. Now closing always finishes, and only going to the home screen is left out. Besides the plan: a next episode that begins while the link is gone is picked up when it is back, and the phone's QR code uses the network of the first TV when none is picked.
 
 ## Step 2: the controls inside Stremio, and one icon
 

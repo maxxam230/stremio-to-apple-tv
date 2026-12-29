@@ -74,7 +74,7 @@ class StaysOpen(OnStage):
 
     async def test_this_pc_leaves_the_tv_alone(self):
         s = await self.set()
-        base.CONFIG["target"] = "pc"
+        s.follower.chosen = "pc"
         await s.manager.warm_up(s.player)
         await s.manager.release()
         self.assertEqual(s.vlc.log, [])
