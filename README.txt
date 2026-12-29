@@ -41,14 +41,14 @@ WHILE IT PLAYS
 
 IF IT DOESN'T WORK
 - The app says what is wrong, often with a button to fix it.
-- Still stuck? Press the button at the top right, then Help and "Copy text". It says what went wrong. Links to videos are
+- Still stuck? Press the button at the top right, then Help and "Copy text". Links to videos are
   left out, but the names and addresses of your Apple TVs can be in it.
 - "This Stremio can't be linked": update Stremio. Until then, use the cast button in Stremio.
 - No Apple TV found: turn off any VPN on the PC, and check that both are on the same network.
 
 YOUR PHONE AS THE REMOTE
-- In the app, press the button at the top right, then Phones and "Connect a phone". Scan the code with the
-  phone's camera, on the same Wi-Fi as the PC. This works on iPhone and Android.
+- In the app, press the button at the top right, then Phones and "Connect a phone". Scan the code
+  with the phone's camera, on the same Wi-Fi as the PC. This works on iPhone and Android.
 - Add the page to the phone's home screen, so it opens like an app. It stays connected, also after
   you close the app on the PC, but the app has to be open to use it.
 - Everyone can connect their own phone, and all phones control the video of this PC. For another PC,

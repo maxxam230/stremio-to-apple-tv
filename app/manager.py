@@ -2,6 +2,7 @@
 import asyncio
 import os
 import uuid
+from asyncio import sleep
 
 import aiohttp
 import pyatv
@@ -80,13 +81,13 @@ class Manager:
     async def keep_ready(self):
         """Stay connected to the chosen Apple TV, also after it or this PC was asleep."""
         while True:
-            await asyncio.sleep(45)
+            await sleep(45)
             player = self.follower.target_player()
             if player and player.remote.paired and not player.remote.atv:
                 try:
                     await player.remote.connect()
                     if player.trouble == "unreachable":
-                        await self.warm_up(player)
+                        player.say("")  # but don't open VLC, because someone may be watching something else
                 except Exception:
                     pass  # it is probably switched off
 

@@ -371,9 +371,7 @@ class Player:
         if self.vlc.phase == "idle" and self.vlc.connected:
             await self.vlc.clear()  # it may still be busy closing one
             return True
-        if not self.vlc.connected and self.vlc.phase == "playing":  # Remote Playback is off
-            await self.remote.press("stop")
-            self.vlc.reset()
+        if await self.stop_blind():
             return False
         if self.opening:
             await self.opening  # menu has to reach VLC, not another app
@@ -381,6 +379,14 @@ class Player:
         if not self.vlc.connected:
             self.log("VLC quit while closing the video, so it opens again")
         return await self.prepare(presses > 1 or not self.vlc.connected)
+
+    async def stop_blind(self):
+        """Without Remote Playback, the only way to stop a video is the button of the remote."""
+        if self.vlc.connected or self.vlc.lost or self.vlc.phase != "playing":
+            return False
+        await self.remote.press("stop")
+        self.vlc.reset()
+        return True
 
     def count_quit(self):
         """VLC may quit once in a minute. After that, opening it again doesn't help."""
@@ -412,7 +418,8 @@ class Player:
         """The app closes: this PC sends the video, so it can't go on. VLC closes too, unless someone uses something else."""
         if self.shown or self.is_preparing or self.vlc.ours:
             self.generation += 1
-            await self.vlc.clear()
+            if not await self.stop_blind():
+                await self.vlc.clear()
         if home and self.opened and not self.vlc.has_video and self.vlc.connected and await self.vlc.answers(self.remote.host, self.vlc.port):
             await self.remote.press("home")
 
@@ -481,6 +488,8 @@ class Player:
     async def play(self):
         if self.is_preparing:
             self.hold = False
+        elif self.trouble and self.wanted and not self.shown:
+            self.open(self.wanted, self.place())  # try again
         else:
             await self.order("play", ("paused",), "playing")
 
@@ -511,14 +520,14 @@ class Player:
 
     async def _stop(self):
         await asyncio.sleep(1.5)
-        self.stopping = None
-        self.shown = None
+        self.stopping, self.shown = None, None
+        generation = self.generation
         try:
             await self.close_video()
-            self.say("")
         except Exception as e:
             self.log("could not stop VLC:", e or type(e).__name__)
-        self.forget()
+        if generation == self.generation:  # otherwise the next video is already loading
+            self.forget()
 
     @property
     def is_preparing(self):

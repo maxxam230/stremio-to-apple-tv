@@ -199,7 +199,10 @@ class Follower:
                 self.on, self.dropped = False, time.monotonic()
                 log("the link is gone")
             if not self.closing and (self.session or tries % 3 == 0):
-                await self.look()
+                try:
+                    await self.look()
+                except Exception as e:  # this has to go on, or Stremio is never linked again
+                    log("could not see what it does:", e or type(e).__name__)
             tries += 1
             await asyncio.sleep(1)
 

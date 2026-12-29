@@ -26,6 +26,7 @@ class Vlc:
         self.ws = None
         self.closed_at = 0.0
         self.connecting = asyncio.Lock()
+        self.clearing = asyncio.Lock()  # two at the same time would press menu twice, and that leaves VLC
         self.heard = 0.0  # when VLC last answered. It only answers while it has a video.
         self.sent = {}  # what this PC asked for, and when
         self.aim = self.left = 0
@@ -125,6 +126,8 @@ class Vlc:
                         self.mark(self.lost_at)
                         self.lost, self.heard = 0.0, time.monotonic()
                         self.sent.pop("seekTo", None)
+                    elif self.phase == "playing":  # Remote Playback was off until now, so the time was a guess
+                        self.heard = time.monotonic()
                     else:
                         self.reset()
                         self.heard = 0.0
@@ -156,7 +159,7 @@ class Vlc:
         ws, self.ws = self.ws, None
         if self.has_video:
             # A busy VLC can lose the connection and still go on, so first try to get it back.
-            self.blamed = self.asked("play", "pause", "seekTo", within=10)
+            self.blamed = self.asked("play", "pause", "seekTo", within=5)
             self.lost_at = self.position()
             self.lost = time.monotonic()
             self.on_change()
@@ -285,6 +288,10 @@ class Vlc:
 
     async def clear(self):
         """Close what is playing, and wait until VLC has really closed it. Returns how often menu was pressed."""
+        async with self.clearing:
+            return await self._clear()
+
+    async def _clear(self):
         presses = 0
         # VLC can crash when its connection is used to close a video, but not when the remote's back button does it.
         if self.phase != "idle" and self.connected and self.remote.paired:
@@ -301,9 +308,9 @@ class Vlc:
             self.turn("closing")
             await self.until_closed(3)
         rest = self.CLOSING - (time.monotonic() - self.closed_at)
+        self.reset()  # before the pause, because someone may start something else during it
         if rest > 0:
             await asyncio.sleep(rest)
-        self.reset()
         return presses
 
     async def until_closed(self, seconds):

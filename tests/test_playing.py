@@ -8,6 +8,8 @@ import appletv
 import base
 import controls
 import dlna
+import follow
+import manager
 import player
 from pyatv.const import PowerState
 
@@ -487,6 +489,91 @@ class StaysOpen(OnStage):
         await s.stremio("stop", id=s.number)
         await until(lambda: s.vlc.url is None)
         await until(lambda: "sent" not in base.CONFIG["tvs"][0])
+
+
+class Trouble(OnStage):
+    """What goes wrong between two steps."""
+
+    async def playing(self, **vlc):
+        s = await self.set(**vlc)
+        s.link_stremio()
+        s.play_in_stremio()
+        await s.plays()
+        await s.knows_length()
+        return s
+
+    async def without_remote_playback(self):
+        s = await self.set()
+        s.player.CONNECT = 0.3
+        s.patch(type(s.player.vlc), "answers", self.no_answer)
+        s.player.open(player.Video(s.film()))
+        await until(lambda: s.player.state() == "playing" and s.vlc.playing)
+        return s
+
+    async def no_answer(self, *_):
+        return False
+
+    async def test_the_next_episode_while_the_last_one_is_closing(self):
+        s = await self.playing()
+        await s.stremio("stop", id=s.number)
+        await until(lambda: s.vlc.count("button"))
+        s.play_in_stremio("two")
+        await until(lambda: s.vlc.count("open") == 2)
+        await s.plays()
+        await asyncio.sleep(2)
+        self.assertEqual((s.vlc.count("button"), s.vlc.count("left VLC"), s.vlc.count("no picture")), (1, 0, 0))
+        self.assertTrue(s.vlc.playing)
+        self.assertTrue(s.player.source.blocks)
+
+    async def test_following_stremio_survives_an_error(self):
+        s = await self.playing()
+
+        async def fails():
+            raise ConnectionResetError
+        s.player.halt = fails
+        s.patch(follow, "running", lambda: [])
+        for job in s.jobs:
+            job.cancel()
+        job = asyncio.create_task(s.follower.run())
+        s.jobs.append(job)
+        await asyncio.sleep(3)
+        self.assertFalse(job.done())
+
+    async def test_try_again_after_a_cast(self):
+        s = await self.set()
+        s.player.wanted, s.player.trouble = player.Video(s.film()), "keeps-closing"
+        await s.press("play")
+        await s.plays()
+
+    async def test_stop_and_leave_without_remote_playback(self):
+        s = await self.without_remote_playback()
+        await s.manager.release()
+        self.assertIn(("button", "stop"), s.vlc.log)
+
+    async def test_remote_playback_is_switched_on_during_a_video(self):
+        s = await self.without_remote_playback()
+        s.changes.pop().stop()
+        await until(lambda: s.player.vlc.connected)
+        await asyncio.sleep(1.5)
+        self.assertEqual((s.player.state(), s.player.vlc.ours, s.vlc.playing), ("playing", True, True))
+
+    async def test_a_tv_that_is_back_is_left_alone(self):
+        s = await self.set()
+        s.player.trouble = "unreachable"
+        s.player.remote.connect = lambda: asyncio.sleep(0)
+        s.patch(manager, "sleep", lambda _seconds: asyncio.sleep(0.1))
+        s.jobs.append(asyncio.create_task(s.manager.keep_ready()))
+        await until(lambda: not s.player.trouble)
+        self.assertEqual(s.vlc.count("launch"), 0)  # someone may be watching something else
+
+    async def test_leaving_vlc_a_while_after_a_command(self):
+        s = await self.playing()
+        await s.press("pause")
+        await asyncio.sleep(6)
+        s.vlc.quit()
+        await until(lambda: s.player.state() == "stopped", 15)
+        await asyncio.sleep(1)
+        self.assertFalse(s.vlc.open)
 
 
 class Phase(OnStage):
