@@ -29,7 +29,9 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | Who may open which address | `server.py`: `guard` | `test_checks.py`: `WhoAsks` | |
 | Which values a command may have | `controls.py`: `check`. From Stremio's page: `SAYS` in `follow.py`. | `test_checks.py` | |
 | What the log leaves out | `base.py`: `without_links`, `describe` | `test_checks.py`: `Texts` | Normal lines have to stay readable. |
-| Updates | `update.py` | `test_app.py` | The name of the .exe in a release can't change. |
+| Updates | `update.py` | `test_app.py`, `test_install.py` | The names of the files in a release can't change. The single .exe and the installed app update in their own way. |
+| The installer | `installer.iss`, `build.py`, and `main.for_installer` for what it asks | `test_install.py`, and the build installs and removes it | Keep `AppId`. Whoever has it installed only gets changes to it with the next update. |
+| Stremio's own icon | `shortcuts.py`, `Manager.check_icon` | `test_shortcuts.py` | Only ever test it in an empty folder. |
 | A setting | `base.CONFIG["name"]`, and then `base.save_config()` | `test_app.py`: `Config` | Give it a value for people who don't have it yet. Describe it in `architecture.md`. |
 | A new file next to the program | `build.py`: `DATA`, and read it with `base.resource` | the build | |
 | The cast menu, the backup | `dlna.py` | `test_starting.py`: `CastMenu` | It only answers while Stremio isn't linked. |

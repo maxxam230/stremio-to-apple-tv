@@ -13,6 +13,7 @@ from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZerocon
 
 import base
 import phone
+import shortcuts
 import stremio
 import update
 from base import RECENT, describe, log
@@ -54,7 +55,8 @@ class Manager:
         self.windows, self.seen_window = 0, False
         self.open_window = lambda: None  # main puts the real one here
         self.on_network, self.joining = asyncio.Event(), asyncio.Lock()
-        self.began, self.closing = time.monotonic(), False
+        self.began, self.closing, self.quitting = time.monotonic(), False, False
+        self.pinned = False  # whether Stremio is pinned to the taskbar, where its shortcut can't be changed
         self.console = Console()
         self.found = {}  # identifier -> device, from the last search
         self.pairing = None  # (device, handler, session) while waiting for the code
@@ -99,10 +101,11 @@ class Manager:
         base.CONFIG["window"] = {**base.CONFIG.get("window", {}), "big": bool(big), **({} if big else {"width": max(420, min(int(width), 8000)), "height": max(560, min(int(height), 8000))})}
         base.save_config()
 
-    async def restart(self, program):
-        """Go on as this newer version."""
-        await self.release(home=False)
-        update.restart(program)
+    async def restart(self, program, *words, sha256=""):
+        """Go on as this newer version, or let its installer do that. Only an installer that asks questions takes long, so
+        then VLC closes."""
+        await self.release(home=bool(sha256) and not words)
+        update.restart(program, *words, sha256=sha256)
         asyncio.get_running_loop().call_later(0.5, os._exit, 0)
 
     async def keep_ready(self):
@@ -168,11 +171,36 @@ class Manager:
         # Later someone may be watching on the PC, and then the switch in Stremio only gets a dot.
         if self.updates.waiting() and not self.is_playing() and time.monotonic() - self.began < 20:
             return "update"
+        if self.updates.setup and not base.CONFIG.get("setup_asked") and not self.is_playing() and time.monotonic() - self.began < 20:
+            return "setup"
         return ""
+
+    async def quit(self):
+        """The installer wants to replace or remove this app."""
+        self.quitting = True
 
     def finished(self):
         """Whether Stremio was closed. Then everything closes."""
-        return self.updates.progress is None and self.follower.is_closed()
+        return self.quitting or self.updates.progress is None and self.follower.is_closed()
+
+    async def show_icon(self, on):
+        """Let Stremio's own icon open this app too, or not any more."""
+        base.CONFIG["stremio_icon"] = bool(on)
+        base.save_config()
+        await self.check_icon()
+
+    async def check_icon(self):
+        """An update of Stremio makes its shortcuts new, so they are looked at every time that it opened."""
+        if not update.installed():
+            return  # a single .exe can be moved or thrown away, and then Stremio wouldn't open any more
+        try:
+            if base.CONFIG.get("stremio_icon"):
+                await asyncio.to_thread(shortcuts.change, update.program())
+                self.pinned = await asyncio.to_thread(shortcuts.pinned)
+            elif base.CONFIG.get("shortcuts"):
+                await asyncio.to_thread(shortcuts.put_back, update.program())
+        except Exception as e:
+            log("could not change the shortcuts of Stremio:", describe(e))
 
     async def show_console(self, on):
         """Switch the console on or off, also for the next time."""
@@ -230,6 +258,8 @@ class Manager:
             "panel": follower.panel,
             "console": bool(base.CONFIG.get("console")),
             "closing": self.closing,
+            "icon": bool(base.CONFIG.get("stremio_icon")) if update.installed() else None,
+            "pinned": self.pinned,
         }
 
     async def scan(self):

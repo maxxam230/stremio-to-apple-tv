@@ -22,6 +22,7 @@ import base
 import console
 import desktop
 import media
+import shortcuts
 import stremio
 import update
 from base import describe
@@ -44,7 +45,7 @@ async def serve():
         await web.TCPSite(runner, "127.0.0.1", base.PORT).start()
         if "--debug" in sys.argv or base.CONFIG.get("console"):
             manager.console.start()
-        keep = [opening, *map(asyncio.create_task, (offer_cast(manager), manager.follower.run(), manager.keep_ready(), manager.updates.watch()))]
+        keep = [opening, *map(asyncio.create_task, (offer_cast(manager), manager.follower.run(), manager.keep_ready(), manager.updates.watch(), keep_icon(manager)))]
 
         async def join_network():
             await web.TCPSite(runner, "0.0.0.0", base.PORT).start()  # next to the one for this PC
@@ -77,6 +78,15 @@ async def offer_cast(manager):
     await manager.use_network()
     ssdp, _joining = await start_ssdp(manager.players)
     await watch_stremio(manager, ssdp)
+
+
+async def keep_icon(manager):
+    """Look at Stremio's shortcuts each time that it was opened."""
+    while True:
+        await manager.check_icon()
+        for wanted in (False, True):
+            while manager.follower.on != wanted:
+                await asyncio.sleep(2)
 
 
 async def until_closed(manager):
@@ -118,9 +128,10 @@ def show_window():
     return desktop.bring_to_front(lambda title, _: title.endswith(NAME))
 
 
-def open_again(port):
-    """Tell the app that is already open that it was opened again. Returns what it says, or nothing for an older version."""
-    ask = urllib.request.Request(f"http://127.0.0.1:{port}/manage", b'{"do": "again"}', {"Content-Type": "application/json"})
+def tell(port, what):
+    """Tell the app that is already open that it was opened again, or that it has to stop. Returns what it says, or nothing
+    for an older version."""
+    ask = urllib.request.Request(f"http://127.0.0.1:{port}/manage", json.dumps({"do": what}).encode(), {"Content-Type": "application/json"})
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=12) as r:
             return json.load(r)
@@ -185,11 +196,36 @@ def choose_port():
             return next((p for p in ports if p not in busy), None), None
         # After an update, the version before is still closing. And so is an app whose Stremio was just closed.
         if "--updated" not in sys.argv:
-            says = open_again(ours)
+            says = tell(ours, "again")
             if not says.get("closing"):
                 break
         time.sleep(0.25)
     return ours, says
+
+
+def stop_open_one():
+    """Let the app that is open stop, and wait for it. For the installer."""
+    for port in range(base.PORT, base.PORT + 5):
+        if not is_free(port) and is_this_app(port):
+            tell(port, "quit")
+            for _ in range(80):
+                if is_free(port):
+                    break
+                time.sleep(0.25)
+
+
+def for_installer(words):
+    """What the installer asks. Returns whether it asked something."""
+    if "--quit" in words or "--uninstall" in words:
+        stop_open_one()
+    if "--icon" in words:
+        base.CONFIG["stremio_icon"] = words[words.index("--icon") + 1] == "on"
+        base.save_config()
+        if base.CONFIG["stremio_icon"]:
+            shortcuts.change(update.program())
+    if "--uninstall" in words or "--icon" in words and not base.CONFIG["stremio_icon"]:
+        shortcuts.put_back(update.program())
+    return any(w in words for w in ("--quit", "--uninstall", "--icon"))
 
 
 def main():
@@ -198,6 +234,8 @@ def main():
     warnings.simplefilter("ignore", DeprecationWarning)  # pyatv renamed its volume buttons, the old ones do not wait for a reply
     if "--console" in sys.argv:
         return console.follow(int(sys.argv[sys.argv.index("--console") + 1]))
+    if update.installed() and for_installer(sys.argv):
+        return
     port, says = choose_port()
     if port is None:
         return message("Other programs on this PC use the ports that this app needs (8787 to 8791). Close them and try again.")
@@ -210,7 +248,7 @@ def main():
             show_window() or open_window()
         return
     if update.program():
-        update.places(update.program())[2].unlink(missing_ok=True)  # of an update that was interrupted
+        update.tidy()
         if "--updated" in sys.argv:
             refresh_icon()
     try:

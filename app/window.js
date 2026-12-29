@@ -30,6 +30,14 @@
     if (!s.panel) drawTvs(s, (id) => manage({ do: 'target', id }).catch((e) => text('more', e.message)));
     $('reload').disabled = !(n && n.reload && n.state !== 'loading');
     $('console').setAttribute('aria-checked', s.console);
+    $('iconRow').hidden = s.icon === null;
+    $('icon').setAttribute('aria-checked', !!s.icon);
+    text(
+      'iconText',
+      s.icon && s.pinned
+        ? 'Stremio on your taskbar opens without the TV button. Unpin it there, and pin it again from the Start menu.'
+        : 'The TV button is there each time you open Stremio.',
+    );
     drawPhones();
     drawList();
   }
@@ -49,6 +57,7 @@
       text('newsText', u.notes);
     }
     const plays = !!s.now && s.now.state !== 'stopped';
+    drawSetup(busy, plays);
     if (!u) return sheet === 'update' && openSheet('');
     text('updateTitle', busy ? 'Updating to version ' + u.version : 'An update is ready: version ' + u.version);
     text('updateNotes', u.notes);
@@ -60,6 +69,18 @@
     if (!asked && !u.ignored && !plays && !sheet) {
       asked = true;
       openSheet('update', '#updateYes');
+    }
+  }
+  // The single .exe offers once to install itself, and says so in the installed app when it can go.
+  function drawSetup(busy, plays) {
+    $('setupRow').hidden = !s.setup;
+    text('old', s.old ? 'You can delete the old app now: ' + s.old : '');
+    if (!s.setup) return;
+    $('setupNo').disabled = $('setupYes').disabled = busy;
+    text('setupYes', !busy ? (plays ? 'Stop the video and install' : 'Yes') : Math.round(s.updating * 100) + '%');
+    if (!s.setup.asked && !asked && !plays && !sheet) {
+      asked = true;
+      openSheet('setup', '#setupYes');
     }
   }
   function drawPhones() {
@@ -272,6 +293,18 @@
       if (s) text('updateError', 'The update did not work: ' + e.message);
     });
   };
+  $('setupOpen').onclick = () => openSheet('setup', '#setupYes');
+  $('setupNo').onclick = () => {
+    manage({ do: 'no_setup' }).catch((e) => say(e.message));
+    close();
+  };
+  $('setupYes').onclick = () => {
+    text('setupError', '');
+    manage({ do: 'update', stop: true, setup: true }).catch((e) => {
+      if (s) text('setupError', 'The installer did not start: ' + e.message);
+    });
+  };
+  $('icon').onclick = () => manage({ do: 'icon', on: !s.icon }).catch((e) => say(e.message));
   let before = 0;
   $('invite').onclick = async () => {
     try {

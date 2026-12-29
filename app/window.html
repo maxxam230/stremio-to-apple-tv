@@ -63,11 +63,20 @@
           <p id="newsText" class="notes"></p>
         </div>
         <button class="b wide" id="look">Check for updates</button>
+        <div class="tv" id="setupRow" hidden>
+          <div><strong>Install it as a normal program</strong><span>It opens faster, and Stremio’s own icon can open it too.</span></div>
+          <button class="b" id="setupOpen">Install</button>
+        </div>
+        <p id="old"></p>
       </div>
       <div role="tabpanel" id="page-help" hidden>
         <div class="tv">
           <div><strong>Sound but no picture?</strong><span>Closes the video and opens it at the same spot.</span></div>
           <button class="b" id="reload">Start again</button>
+        </div>
+        <div class="tv" id="iconRow" hidden>
+          <div><strong id="iconName">Open with Stremio’s own icon</strong><span id="iconText"></span></div>
+          <button class="switch" id="icon" role="switch" aria-labelledby="iconName" aria-checked="false"><i></i></button>
         </div>
         <div class="tv">
           <div><strong>Something else wrong?</strong><span>Copy this text and send it along. Links are left out.</span></div>
@@ -92,6 +101,16 @@
         <button class="b" id="updateIgnore">Ignore this update</button><span></span>
         <button class="b" id="updateNo">No</button>
         <button class="b main" id="updateYes">Yes</button>
+      </div>
+    </div>
+    <div class="sheet" id="setup" role="dialog" aria-modal="true" aria-labelledby="setupTitle" hidden>
+      <h2 id="setupTitle">Install it as a normal program?</h2>
+      <p>Then it opens faster, and Stremio’s own icon can open it too. Your Apple TVs and phones stay connected.</p>
+      <p class="error" id="setupError" role="alert"></p>
+      <div class="row">
+        <span></span>
+        <button class="b" id="setupNo">Not now</button>
+        <button class="b main" id="setupYes">Yes</button>
       </div>
     </div>
     <div class="sheet" id="qr" role="dialog" aria-modal="true" aria-labelledby="qrTitle" hidden>

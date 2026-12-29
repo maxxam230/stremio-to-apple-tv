@@ -13,11 +13,11 @@
 
 ## How to work without the owner testing in between
 
-- [ ] After each step: all tests, `tests/measure.py`, and every check of that step under "The agent checks on the laptop". Go on only when all of it is right. Write what was seen under the step.
-- [ ] Commit each part on its own, and give the end of each step a git tag (`step-1`, `step-2`, `step-3`). When the owner's test shows a problem, this makes it possible to find the step that caused it.
+- [x] After each step: all tests, `tests/measure.py`, and every check of that step under "The agent checks on the laptop". Go on only when all of it is right. Write what was seen under the step.
+- [x] Commit each part on its own, and give the end of each step a git tag (`step-1`, `step-2`, `step-3`). When the owner's test shows a problem, this makes it possible to find the step that caused it.
 - [ ] `VERSION` stays as it is until everything is finished (it becomes 2.0.0 in the last commit). Until then a push to `main` makes no release.
 - [ ] **Stop and ask the owner only for:** Stremio that opens more than a second slower; a menu of Stremio that doesn't really control the audio or subtitles on the TV; safety that costs noticeable speed; or something that can only be built by breaking a wish of the owner. Everything else: choose, and write down why.
-- [ ] Put Stremio's shortcuts, its settings and the owner's own settings file back after every try on the laptop. Use an empty settings file (`CONFIG`) and the lock of `tests/only_this_pc.py`, so that nothing looks for the Apple TV.
+- [x] Put Stremio's shortcuts, its settings and the owner's own settings file back after every try on the laptop. Use an empty settings file (`CONFIG`) and the lock of `tests/only_this_pc.py`, so that nothing looks for the Apple TV.
 
 **Order:** the stricter checks from the owner's prompt first, then steps 1, 2 and 3.
 
@@ -195,34 +195,45 @@ Never give the installer the old file name: old versions would put it in the pla
 
 ### Build
 
-- [ ] `installer.iss`: for this user only, without administrator rights ([`PrivilegesRequired=lowest`](https://jrsoftware.org/ishelp/topic_setup_privilegesrequired.htm)), in `%LOCALAPPDATA%\Programs\Stremio to Apple TV`. A Start menu entry, and a desktop icon as a choice. **Nothing that starts with Windows.**
-- [ ] The settings stay in `%APPDATA%\stremio-appletv.json`, so paired Apple TVs and phones move along by themselves. The installer never touches that file.
-- [ ] The app in that folder has the same file name as now, `Stremio to Apple TV.exe`, so updates keep the Start menu entry working.
-- [ ] **Updates stay as they are:** `swap` puts the new .exe in place, for an installed app too. That works because the user may write in that folder, and it keeps the previous version. Only add: after an update, write the new version number to the app's entry in Windows' list of programs. Changes to the installer itself don't reach people who already installed it.
-- [ ] Uninstalling closes the app and removes the whole folder, also "(previous)" and a half download. It asks whether the paired Apple TVs and phones should be forgotten too. Standard is no.
-- [ ] Afterwards the app says that the old .exe can be deleted. It doesn't delete it by itself.
-- [ ] `build.py` makes the installer too, and the build tries it: install without questions, start, check the version, uninstall, and see that the folder is gone. Look first whether GitHub's Windows machine has Inno Setup. If not, download a fixed version and check its SHA-256.
-- [ ] The offer to install downloads from the newest published release. A draft isn't one, so the owner tests a draft with the installer itself.
-- [ ] `README.txt` starts with the installer. The .exe without installing stays possible.
+- [x] `installer.iss`: for this user only, without administrator rights ([`PrivilegesRequired=lowest`](https://jrsoftware.org/ishelp/topic_setup_privilegesrequired.htm)), in `%LOCALAPPDATA%\Programs\Stremio to Apple TV`. A Start menu entry, and a desktop icon as a choice. **Nothing that starts with Windows.**
+- [x] The settings stay in `%APPDATA%\stremio-appletv.json`, so paired Apple TVs and phones move along by themselves. The installer never touches that file.
+- [x] The app in that folder has the same file name as now, `Stremio to Apple TV.exe`, so updates keep the Start menu entry working.
+- [x] **Updates stay as they are:** `swap` puts the new .exe in place, for an installed app too. That works because the user may write in that folder, and it keeps the previous version. Only add: after an update, write the new version number to the app's entry in Windows' list of programs. Changes to the installer itself don't reach people who already installed it.
+- [x] Uninstalling closes the app and removes the whole folder, also "(previous)" and a half download. It asks whether the paired Apple TVs and phones should be forgotten too. Standard is no.
+- [x] Afterwards the app says that the old .exe can be deleted. It doesn't delete it by itself.
+- [x] `build.py` makes the installer too, and the build tries it: install without questions, start, check the version, uninstall, and see that the folder is gone. Look first whether GitHub's Windows machine has Inno Setup. If not, download a fixed version and check its SHA-256.
+- [x] The offer to install downloads from the newest published release. A draft isn't one, so the owner tests a draft with the installer itself.
+- [x] `README.txt` starts with the installer. The .exe without installing stays possible.
 
 ### Stremio's own icon opens everything
 
 The owner doesn't want a second icon. Stremio can't load our controls by itself, so our app has to be what opens it. A shortcut is the only way found that needs no background program and no administrator rights.
 
-- [ ] The installer asks, with yes as the standard: "Show the TV controls when you open Stremio?" Then the app changes the target of Stremio's own shortcuts, in the Start menu and on the desktop, to itself. Name and picture stay the same. The question can be answered again in the settings.
-- [ ] First save where Stremio really is and what each shortcut said. The app needs the first to open Stremio, and the second to put everything back. Only change shortcuts that point to Stremio, and only for this user.
-- [ ] **Speed.** The app now also opens when someone just watches on the PC. Open Stremio first, before anything else, and measure from the click to Stremio's window, with and without the app. One .exe unpacks itself at every start, which costs time. If the difference is more than a second, tell the owner before going on: an app that is installed as a folder starts faster, but then updates have to work in another way. **Measured on 30 December 2026** on the laptop of the owner, four times each, from the click to the window of Stremio: Stremio alone 0.2 s, through the app as one .exe 1.9 s, through the app as a folder 0.8 s. That is more than a second for one .exe, so the owner decides.
-- [ ] **After an update of Stremio** its shortcuts probably point to Stremio again: its installer is made with Inno Setup too, installs for this user and [makes two shortcuts](https://addremoveprograms.com/application/stremio/). So the app looks at every start, and again when Stremio has restarted, and changes them back. If an update came at another moment, Stremio opens without our controls one time. Our own icon then puts it right.
-- [ ] **Taskbar.** A pinned icon is a shortcut of its own that Windows guards. Try if it can be changed safely, and whether Stremio's window still belongs to that icon. If not, the app says once: unpin Stremio, and pin it again from the Start menu.
-- [ ] **Stremio opens in another way**, through a `stremio://` link or its .exe: then it opens without our controls and plays on the PC. When Stremio is already open with our controls, a link should just go there. Leave the link type alone at first: `installed()` in `follow.py` reads it to find Stremio.
-- [ ] **Stremio is already open without the link:** as now, ask once to restart it.
-- [ ] Switching this off, and uninstalling, put every shortcut back. If our app can't start, Stremio must still open: uninstalling always works from Windows' own list of programs, and Stremio's .exe is never changed.
+- [x] The installer asks, with yes as the standard: "Show the TV controls when you open Stremio?" Then the app changes the target of Stremio's own shortcuts, in the Start menu and on the desktop, to itself. Name and picture stay the same. The question can be answered again in the settings.
+- [x] First save where Stremio really is and what each shortcut said. The app needs the first to open Stremio, and the second to put everything back. Only change shortcuts that point to Stremio, and only for this user.
+- [x] **Speed.** The app now also opens when someone just watches on the PC. Open Stremio first, before anything else, and measure from the click to Stremio's window, with and without the app. One .exe unpacks itself at every start, which costs time. If the difference is more than a second, tell the owner before going on: an app that is installed as a folder starts faster, but then updates have to work in another way. **Measured on 30 December 2026** on the laptop of the owner, four times each, from the click to the window of Stremio: Stremio alone 0.2 s, through the app as one .exe 1.9 s, through the app as a folder 0.8 s. That is more than a second for one .exe, so the owner decided, on the same day: **as a folder**.
+- [x] **After an update of Stremio** its shortcuts probably point to Stremio again: its installer is made with Inno Setup too, installs for this user and [makes two shortcuts](https://addremoveprograms.com/application/stremio/). So the app looks at every start, and again when Stremio has restarted, and changes them back. If an update came at another moment, Stremio opens without our controls one time. Our own icon then puts it right.
+- [x] **Taskbar.** A pinned icon is a shortcut of its own that Windows guards. Try if it can be changed safely, and whether Stremio's window still belongs to that icon. If not, the app says once: unpin Stremio, and pin it again from the Start menu.
+- [x] **Stremio opens in another way**, through a `stremio://` link or its .exe: then it opens without our controls and plays on the PC. When Stremio is already open with our controls, a link should just go there. Leave the link type alone at first: `installed()` in `follow.py` reads it to find Stremio.
+- [x] **Stremio is already open without the link:** as now, ask once to restart it.
+- [x] Switching this off, and uninstalling, put every shortcut back. If our app can't start, Stremio must still open: uninstalling always works from Windows' own list of programs, and Stremio's .exe is never changed.
 
 *Tests:* with shortcuts in an empty test folder: change, put back, change again after a pretended Stremio update, a shortcut of another program stays as it is, and Stremio that moved to another folder.
 
 **What the owner may notice once:** the Windows firewall may ask again, because the program is in a new place: private networks only. Windows may also warn that it doesn't know the installer, as it did for the .exe, because neither is signed.
 
 **The agent checks on the laptop**: install, open Stremio from the Start menu and the desktop, measure how much slower it opens, pretend an update of Stremio, switch the question off and on, uninstall, and see that every shortcut is back and the folder is gone. A settings file with a TV and a phone from 1.2.2 still works. An update from 1.2.2 to the new .exe, the offer to install, and an update of the installed app are tried with a pretended release.
+
+**How it went:** all tests OK, and `measure.py` as before. Tried on the laptop with a version that has the lock of the tests, and with a pretended release: installing (3.5 seconds), opening Stremio with its own icon (0.9 seconds), a second click, closing, a shortcut that Stremio's installer made new, an update of the installed app (Stremio stays open), the icon off and on, installing over a running app, and removing it while it ran. Afterwards every shortcut was the same, byte for byte, and the folder was gone. A real 1.2.2 updated itself to the new .exe, kept its TV and phone, and opened the installer.
+
+**Different from the plan above:**
+
+- The installed app is a folder instead of one file. So it updates with the new installer, without questions, and keeps no previous version. The owner chose this for the speed. The single .exe updates as before.
+- Windows' list of programs gets the new version number from the installer itself.
+- Icons on the taskbar are left alone. None was pinned on the laptop, so nothing could be tried. The settings say what to do when Stremio is pinned.
+- The debugging port is in no shortcut, and the link type `stremio://` stays as it was.
+
+**Not tried:** a real update of Stremio, a pinned icon, a second user on the same PC, and whether the firewall asks again.
 
 ## Finish: one draft, 2.0.0
 
@@ -279,7 +290,6 @@ If something important is broken, don't publish. The old .exe still works, and u
 | Changing Stremio's own files | An update of Stremio undoes it, or breaks on it |
 | A Stremio add-on | Add-ons give films and streams, not buttons |
 | Our whole window inside Stremio | Two play buttons and two time bars above each other |
-| Updates that run the installer again | A second way to update, next to one that works, and it keeps no previous version |
 | Starting with Windows | The owner doesn't want it |
 
 ## Not checked

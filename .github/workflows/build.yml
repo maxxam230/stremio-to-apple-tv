@@ -46,6 +46,29 @@ jobs:
           if ((Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing).Content -notmatch "Stremio to Apple TV") { throw "The window is missing" }
           taskkill /PID $app.Id /T /F
           exit 0 # every check above passed, and one of Edge's own processes may already be closing
+      - name: Install it, start that, and remove it again
+        shell: pwsh
+        run: |
+          $env:CONFIG = "$env:RUNNER_TEMP\installed.json"
+          $quiet = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          $folder = "$env:LOCALAPPDATA\Programs\Stremio to Apple TV"
+          $setup = Start-Process "dist\Stremio-to-Apple-TV-Setup.exe" -ArgumentList $quiet -Wait -PassThru
+          if ($setup.ExitCode) { throw "The installer stopped with $($setup.ExitCode)" }
+          Start-Process "$folder\Stremio to Apple TV.exe"
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep 1
+            try { $s = Invoke-RestMethod http://127.0.0.1:8787/status; $ok = $true; break } catch {}
+          }
+          if (-not $ok) { throw "The installed program did not start" }
+          $version = (Select-String -Path app\version.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
+          if ($s.version -ne $version) { throw "Wrong version: $($s.version)" }
+          if ($null -eq $s.icon) { throw "It doesn't know that it is installed" }
+          Start-Process "$folder\unins000.exe" -ArgumentList $quiet -Wait
+          foreach ($i in 1..20) { if (Test-Path $folder) { Start-Sleep 1 } }
+          if (Test-Path $folder) { Get-ChildItem $folder -Recurse; throw "The folder is still there" }
+          if (-not (Test-Path $env:CONFIG)) { throw "The settings are gone" }
+          exit 0
       - name: Write down what was built
         id: sums
         if: github.event_name == 'push'

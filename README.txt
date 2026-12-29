@@ -5,14 +5,19 @@ ON EACH APPLE TV, ONCE
 2. Open VLC, go to Remote Playback and switch it on.
 
 ON THE PC, ONCE
-1. Close the older version and replace it with this "Stremio to Apple TV.exe". Your Apple TVs stay paired.
-2. Open it. Windows may say it doesn't know the app: choose "More info", then "Run anyway".
+1. Close the older version. Open "Stremio-to-Apple-TV-Setup.exe" from the Releases page. Your Apple TVs and
+   phones stay connected. Windows may say it doesn't know the app: choose "More info", then "Run anyway".
+2. The installer asks if the TV controls should be there when you open Stremio with its own icon. With yes,
+   you never need another icon. Stremio itself isn't changed, only its shortcuts, and only for you.
+   Rather not install anything? Then use "Stremio to Apple TV.exe" from the zip. It works the same, but opens
+   slower, and Stremio's own icon stays as it is.
    When you first pick a TV or connect a phone, the firewall may ask: allow private networks only.
 3. New Apple TV? Switch it on, press Find Apple TVs and Add, and type the code the TV shows. Later you
    find this at the top right of Stremio: click "This PC", then "Apple TV settings".
 
 EVERY TIME
-1. Open the app. It opens Stremio. If Stremio was already open, it asks once to restart it.
+1. Open Stremio with its own icon, or with the icon of this app. If Stremio was already open without the TV
+   controls, a window asks once to restart it.
 2. Every start begins on "This PC". Pick the TV at the top right of Stremio when you want it. Then VLC
    opens there, and a video that already plays moves to the TV. Pick "This PC" to go back: VLC closes again.
 3. Play something in Stremio. It starts on the TV that you picked. You don't need the cast button, and
@@ -48,6 +53,9 @@ IF IT DOESN'T WORK
   Links to videos are left out, but the names and addresses of your Apple TVs can be in it.
 - "This stream doesn't work": the server of that stream refuses it. Pick another one in Stremio.
 - "This Stremio can't be linked": update Stremio. Until then, use the cast button in Stremio.
+- No TV button in Stremio? After an update of Stremio, its icon can open it without the button one time. Close
+  Stremio, and open it with the icon of this app. Stremio on the taskbar: unpin it, and pin it again from the
+  Start menu. A link that opens Stremio also opens it without the button.
 - No Apple TV found: turn off any VPN on the PC, and check that both are on the same network.
 
 YOUR PHONE AS THE REMOTE
@@ -68,11 +76,13 @@ UPDATES
   asks if you want it: Yes, No, or Ignore this update. Later you only see a dot on the button at the
   top right of Stremio. It never updates by itself.
 - To look yourself: "Apple TV settings", then Updates and "Check for updates".
-- The version before stays next to the app as "Stremio to Apple TV (previous).exe". If a new version
-  doesn't work, close the app and open that one.
+- The installed app gets its new version from the new installer, which asks nothing. To go back, download
+  the older installer from the Releases page.
+- The .exe without installing keeps the version before next to it as "Stremio to Apple TV (previous).exe".
 - The version number is there too.
 
 While the app has Stremio open, other programs on this same PC could also reach Stremio's window.
 Other devices on the network can't.
 Your pairing keys are in %APPDATA%\stremio-appletv.json. Don't share that file.
-To remove everything, delete the app and that file.
+To remove everything, uninstall "Stremio to Apple TV" in Windows' settings, under Apps. It puts Stremio's icons
+back, and asks if it should forget your Apple TVs and phones too. Without installing: delete the app and that file.

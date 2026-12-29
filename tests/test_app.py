@@ -454,9 +454,9 @@ class Port(unittest.TestCase):
                 self.assertNotEqual(port, base.PORT)
                 self.assertIsNone(says)
             with mock.patch.object(base, "PORT", other.getsockname()[1]), mock.patch.object(main, "is_this_app", lambda port: port == base.PORT):
-                with mock.patch.object(main, "open_again", lambda port: {"show": "stremio"}):
+                with mock.patch.object(main, "tell", lambda *_: {"show": "stremio"}):
                     self.assertEqual(main.choose_port(), (base.PORT, {"show": "stremio"}))
-                with mock.patch.object(main, "open_again", lambda port: {}):  # an older version
+                with mock.patch.object(main, "tell", lambda *_: {}):  # an older version
                     self.assertEqual(main.choose_port(), (base.PORT, {}))
 
 

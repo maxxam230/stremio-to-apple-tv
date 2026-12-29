@@ -119,7 +119,7 @@ def routes(manager):
         """Everything that isn't a command for the video: the Apple TVs, phones, updates and Stremio."""
         body = await asked(request)
         do = {"scan": manager.scan, "pair": manager.pair, "code": manager.code, "cancel": manager.cancel, "remove": manager.remove,
-              "fix": manager.fix, "again": manager.again, "console": manager.show_console, "target": manager.follower.choose,
+              "fix": manager.fix, "again": manager.again, "quit": manager.quit, "icon": manager.show_icon, "no_setup": manager.updates.no_setup, "console": manager.show_console, "target": manager.follower.choose,
               "update": manager.updates.install, "ignore_update": manager.updates.ignore, "look": manager.updates.look, "resize": manager.resize,
               "invite": manager.phones.invite, "cancel_invite": manager.phones.cancel_invite, "remove_phone": manager.phones.remove}.get(body.pop("do", None))
         if do is None:

@@ -34,7 +34,8 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 
 | File | What it is for | Main parts |
 | --- | --- | --- |
-| `main.py` | Starts and stops everything | `main`, `serve`, `look_around`, `offer_cast`, `until_closed`, `open_window`, `choose_port`, `open_again` |
+| `main.py` | Starts and stops everything | `main`, `serve`, `look_around`, `offer_cast`, `until_closed`, `open_window`, `choose_port`, `tell`, `for_installer`, `keep_icon` |
+| `shortcuts.py` | Lets Stremio's own shortcuts open this app, and puts them back | `change`, `put_back`, `pinned` |
 | `desktop.py` | The windows of programs on this PC | `bring_to_front` |
 | `console.py` | A console that follows the log, as a program of its own | `Console`, `follow` |
 | `base.py` | Settings, log, addresses | `CONFIG`, `save_config`, `log`, `without_links`, `networks`, `address_for` |
@@ -57,7 +58,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `dlna.py` | Backup: shows up in Stremio's own cast menu | `Ssdp`, `act`, `watch_stremio` |
 | `keys.py` | Windows hotkeys while Stremio is in front during a cast (backup route only) | `StremioKeys` |
 | `phone.py` | Phone remote: pairing, checks, a status without links | `Phones` |
-| `update.py` | Looks for, checks and installs a new version | `Updates`, `check`, `read_release`, `download`, `swap`, `restart` |
+| `update.py` | Looks for, checks and installs a new version | `Updates`, `check`, `read_release`, `installed`, `download`, `swap`, `restart` |
 | `window.html`, `.css`, `.js` | The window: Apple TVs, phones, updates and help | `draw`, `update`, `drawList` |
 | `phone.html`, `.css`, `.js` | The page of a phone: what plays, and all buttons for it | `draw`, `options`, `control` |
 | `shared.css`, `shared.js` | What those two share. The colours are in their own files. | `drawTvs`, `openSheet`, `connect` |
@@ -113,7 +114,11 @@ Every start begins on this PC (`Follower.chosen`, which isn't saved), and nothin
 
 **Phone remote.** `Phones.invite` makes a QR code with a code that works once, for 10 minutes. The phone trades it for its own key; the PC only stores a fingerprint. Only the PC's own subnets get in, and the Host header is checked. `Phones.status` leaves out links and the log, and `Phones.command` only lets `CONTROLS` through.
 
-**Updates.** `update.Updates` looks at the start, sooner again after a failure, and every hour, and `look` always answers in words. `update.check` reads the latest published GitHub release. The download has to match the size and SHA-256 that GitHub lists, and may only come from GitHub. `swap` renames the running .exe to "(previous)".
+**Updates.** `update.Updates` looks at the start, sooner again after a failure, and every hour, and `look` always answers in words. `update.check` reads the latest published GitHub release. The download has to match the size and SHA-256 that GitHub lists, and may only come from GitHub. There are two kinds of the app, and `update.installed` tells them apart. The single .exe: `swap` renames the running one to "(previous)" and puts the new one in its place. The installed one is a folder, because that opens Stremio about a second sooner. It downloads the new installer, `restart` checks that once more and runs it without questions, and the installer opens the app again. The single .exe offers once to install itself (`Updates.setup`).
+
+**The installer.** `installer.iss`, for Inno Setup. It installs for this user in `%LOCALAPPDATA%\Programs`. It asks the app itself to stop (`--quit`), to change Stremio's shortcuts or not (`--icon on` or `off`), and to put them back (`--uninstall`). These go through `main.for_installer`, only in the installed app.
+
+**Stremio's own icon.** `Manager.check_icon` looks at the shortcuts at the start and each time that Stremio opened, because its installer makes them new. `shortcuts.change` keeps the whole old file in the settings, so that `put_back` gives exactly that back. When the settings are gone, the picture of the shortcut still says where Stremio is. A pinned icon on the taskbar is left alone: Windows guards those.
 
 **Controls inside Stremio.** `Manager.panel` says what they show, `Follower.panel_loop` sends it when it changes, and `panel.js` draws it in two layers with styles of their own. The switch is placed left of the last buttons of Stremio's bar, measured every 150 ms. The screen in the player sits between the video layer and Stremio's bars. A button only sends one of the words in `SAYS`. If there is no place for them, `Follower.panel` is false: our window opens, and has the switch.
 
@@ -129,11 +134,11 @@ Every start begins on this PC (`Follower.chosen`, which isn't saved), and nothin
 
 ## The tests
 
-`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `test_checks.py` has what comes in: who asks, values and texts. `test_inside_stremio.py` has our controls in Stremio's page and closing together, and `test_panel.py` draws them in a hidden Edge. `test_home_network.py` checks that the app stays off the network until it is needed. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `test_checks.py` has what comes in: who asks, values and texts. `test_inside_stremio.py` has our controls in Stremio's page and closing together, and `test_panel.py` draws them in a hidden Edge. `test_install.py` and `test_shortcuts.py` have the installer's side and Stremio's shortcuts, in an empty folder. `test_home_network.py` checks that the app stays off the network until it is needed. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
 
 ## The settings file
 
-`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures, sent), `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window`, `console` and `ignored_update`. The pairing keys in it are secret.
+`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures, sent), `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window`, `console`, `ignored_update`, `setup_asked`, `old_exe`, `stremio_icon`, `shortcuts` (the old ones of Stremio) and `stremio_exe`. The pairing keys in it are secret.
 
 ## Environment variables for testing
 

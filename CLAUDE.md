@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Stremio to Apple TV
 
-A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
+A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
 **Current work: [docs/plan-one-program.md](docs/plan-one-program.md).** The owner said yes to all of it. Steps 1 to 3 are built one after the other, without the owner testing in between, and ship together as 2.0.0. Tick the boxes and write down what was found as you go. The end of each step has a git tag.
 
@@ -28,7 +28,7 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 2. **No duplicate methods.** Before writing one, search for one that does it. Shared behaviour lives in one place: one way to pause, one to skip, one to close a video, one place that decides which message is shown. If two methods look alike, merge them in the same change.
 3. **VLC opens when someone picks a TV. It closes when the app closes, or when someone picks "This PC" again. In between it never closes.** Every start of the app begins on "This PC", and nothing on a TV is touched before someone picks it. Only a person changes which TV is picked. Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
 4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
-5. The app never starts by itself and never runs in the background. It opens Stremio, and closing Stremio closes everything: the video, VLC and the app. Minimizing, a dropped link and an update of Stremio don't.
+5. The app never starts by itself, also not with Windows, and never runs in the background. It opens Stremio. Stremio's own shortcuts open it too, if the owner chose that. Closing Stremio closes everything: the video, VLC and the app. Minimizing, a dropped link and an update of Stremio don't.
 6. Safe, and only on the home network, and only once someone picks a TV, looks for one or connects a phone (`Manager.use_network`). Never make anything reachable from outside, and never open the controls to a device that isn't paired.
 7. Speed matters: starting, switching and 30-second skips.
 8. Audio and subtitles from add-ons must keep working. No "skip intro" button.
@@ -65,7 +65,7 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements.txt
 .venv\Scripts\python tests\run.py
 .venv\Scripts\python tests\measure.py
-.venv\Scripts\python build.py
+.venv\Scripts\python build.py                  # needs Inno Setup 6 (ISCC on the path, or its place in the variable ISCC)
 ```
 
 `tests/run.py` runs all tests side by side, in about a minute. While working, give it a part of a name: `tests\run.py test_situation`, or `tests\run.py FromStremio.test_next_episode`. There is no linter.
@@ -82,7 +82,7 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 
 - Change `VERSION` only when everything is finished, in the last commit.
 - A published version can't be changed any more (immutable releases). A fix needs a new number.
-- `.exe` name and zip name must stay `Stremio-to-Apple-TV.exe` and `Stremio-to-Apple-TV.zip`: installed versions look for them.
+- The names `Stremio-to-Apple-TV.exe`, `Stremio-to-Apple-TV.zip` and `Stremio-to-Apple-TV-Setup.exe` must stay: older versions look for them. Never give the installer the name of the .exe. The `AppId` in `installer.iss` must stay too.
 - Don't upload builds as Actions artifacts, the storage quota is full. The files go to the job that makes the draft through the cache, with their SHA-256.
 - A new version of a package needs its new checksum in `requirements.txt`. Build steps are fixed to a full commit.
 
