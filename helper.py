@@ -122,6 +122,7 @@ def address_for(peer):
 
 import update  # noqa: E402
 import media  # noqa: E402
+import phone  # noqa: E402
 from version import VERSION  # noqa: E402
 from follow import Follower  # noqa: E402 (needs log, resource and the settings above)
 
@@ -997,9 +998,15 @@ def make_app(manager):
 
     @web.middleware
     async def guard(request, handler):
-        # Only this PC may give commands, and only the Apple TVs that were added may fetch the shared links.
+        # This PC and the paired phones may give commands, and only the Apple TVs that were added may fetch the shared links.
         if request.path.startswith("/share/"):
             if request.remote not in own_addresses() | {p.remote.host for p in players}:
+                raise web.HTTPForbidden()
+        elif request.path.startswith("/phone/"):
+            phones = manager.phones
+            if not phones.at_home(request.remote) or not phones.host_is_right(request.host):
+                raise web.HTTPForbidden()
+            if "key" in request.match_info and phones.phone_of(request.match_info["key"]) is None:
                 raise web.HTTPForbidden()
         else:
             origin = request.headers.get("Origin")
@@ -1070,10 +1077,12 @@ def make_app(manager):
         return await media.relay(app["manager"].session, item, request)
 
     async def controls(_request):
-        return web.FileResponse(resource("window.html"), headers={"Cache-Control": "no-store"})
+        return web.FileResponse(resource("window.html"), headers=phone.HEADERS)
 
     async def controls_do(request):
         body, player = await request.json(), active()
+        if "key" in request.match_info:
+            body = manager.phones.command(body)
         if body.get("tv"):
             player = next((p for p in players if p.tv["id"] == body["tv"]), None)
         if player is None:
@@ -1107,13 +1116,19 @@ def make_app(manager):
         """The window keeps this request open for as long as it exists."""
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store"})
         await response.prepare(request)
-        manager.windows += 1
-        manager.seen_window = True
+        key = request.match_info.get("key")
+        if key is None:
+            manager.windows += 1
+            manager.seen_window = True
         try:
             shown, at, sent = None, 0, 0.0
             while True:
                 status = manager.status()
                 status.pop("log")
+                if key is not None:
+                    if manager.phones.phone_of(key) is None:
+                        return response  # it was removed
+                    status = manager.phones.status(status)
                 now, clock_time = status["now"], time.monotonic()
                 place = now.pop("time") if now else 0
                 text = json.dumps(status)
@@ -1123,11 +1138,19 @@ def make_app(manager):
                     if now:
                         now["time"] = place
                     await response.write(b"data: " + json.dumps(status).encode() + b"\n\n")
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(0.1 if key is None else 0.2)
         except (ConnectionError, asyncio.CancelledError):
             return response
         finally:
-            manager.windows -= 1
+            if key is None:
+                manager.windows -= 1
+
+    async def phone_target(request):
+        id = (await request.json()).get("id")
+        if id != "pc" and id not in [p.tv["id"] for p in players]:
+            raise web.HTTPForbidden()
+        await manager.follower.choose(id)
+        return web.json_response({})
 
     async def status(_request):
         return web.json_response(manager.status(), headers={"Cache-Control": "no-store"})
@@ -1136,7 +1159,8 @@ def make_app(manager):
         body = await request.json()
         do = {"scan": manager.scan, "pair": manager.pair, "code": manager.code, "cancel": manager.cancel, "remove": manager.remove,
               "stremio": manager.follower.launch, "target": manager.follower.choose,
-              "update": manager.update, "ignore_update": manager.ignore_update}.get(body.pop("do", None))
+              "update": manager.update, "ignore_update": manager.ignore_update,
+              "invite": manager.phones.invite, "cancel_invite": manager.phones.cancel_invite, "remove_phone": manager.phones.remove}.get(body.pop("do", None))
         if do is None:
             raise web.HTTPNotFound()
         try:
@@ -1151,6 +1175,15 @@ def make_app(manager):
     app.router.add_post("/manage", manage)
     app.router.add_get("/", controls)
     app.router.add_post("/controls/do", controls_do)
+    app.router.add_get("/phone/ping", manager.phones.ping)
+    app.router.add_get("/phone/icon.png", manager.phones.icon)
+    app.router.add_get("/phone/pair/{code}", manager.phones.pair_page)
+    app.router.add_post("/phone/pair/{code}", manager.phones.pair)
+    app.router.add_get("/phone/{key}/", controls)
+    app.router.add_get("/phone/{key}/window", window_open)
+    app.router.add_post("/phone/{key}/controls/do", controls_do)
+    app.router.add_post("/phone/{key}/target", phone_target)
+    app.router.add_get("/phone/{key}/picture/{name}", manager.phones.show_picture)
     app.router.add_get("/dlna/{tv}/{name}.xml", describe)
     app.router.add_post("/dlna/{tv}/{name}/control", control)
     app.router.add_route("*", "/dlna/{tv}/{name}/event", event)
@@ -1359,6 +1392,7 @@ class Manager:
         self.found = {}  # identifier -> device, from the last search
         self.pairing = None  # (device, handler, session) while waiting for the code
         self.follower = Follower(self)
+        self.phones = phone.Phones(self)
         self.watchers = {}
         self.newer, self.updating = None, None  # a newer version, and how much of it is downloaded (0 to 1)
         for p in self.players:
@@ -1448,6 +1482,7 @@ class Manager:
             "found": [{"identifier": i, "name": d.name, "version": d.device_info.version, "address": str(d.address), "added": i in added} for i, d in self.found.items()],
             "version": VERSION, "updating": self.updating,
             "update": self.newer and {"version": self.newer["version"], "notes": self.newer["notes"], "ignored": CONFIG.get("ignored_update") == self.newer["version"]},
+            "phones": [{"id": p["id"], "name": p["name"]} for p in self.phones.paired],
             "note": max(self.players, key=lambda p: p.started).note if self.players else ("", False),
             "log": list(RECENT),
         }
@@ -1574,7 +1609,8 @@ async def serve(ready):
         else:
             ready()
         ssdp, joining = await start_ssdp(manager.players)
-        keep = [joining, await watch_for_vlc(), asyncio.create_task(watch_stremio(manager, ssdp)), asyncio.create_task(manager.follower.run()), asyncio.create_task(manager.keep_ready()), asyncio.create_task(manager.look_for_update())]
+        vlc_watch = await watch_for_vlc()
+        keep = [joining, vlc_watch, asyncio.create_task(manager.phones.announce(vlc_watch[0])), asyncio.create_task(watch_stremio(manager, ssdp)), asyncio.create_task(manager.follower.run()), asyncio.create_task(manager.keep_ready()), asyncio.create_task(manager.look_for_update())]
         if sys.platform == "win32":
             StremioKeys(manager.players, asyncio.get_running_loop()).start()
 

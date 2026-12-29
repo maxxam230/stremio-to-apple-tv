@@ -14,7 +14,7 @@ dist = here / "dist"
 
 PyInstaller.__main__.run([
     "--noconfirm", "--onefile", "--windowed", "--name", NAME, "--icon", str(here / "icon.ico"),
-    "--add-data", f"{here / 'window.html'};.", "--add-data", f"{here / 'bridge.js'};.",
+    "--add-data", f"{here / 'window.html'};.", "--add-data", f"{here / 'bridge.js'};.", "--add-data", f"{here / 'icon.png'};.",
     "--collect-submodules", "pyatv", "--collect-submodules", "zeroconf", "--hidden-import", "_cffi_backend",
     "--exclude-module", "tkinter", "--exclude-module", "PIL", "--exclude-module", "setuptools",
     "--distpath", str(dist), "--workpath", str(here / "build"), "--specpath", str(here / "build"), str(here / "helper.py")])

@@ -1,6 +1,7 @@
 """Checks the parts that must never go wrong: updates and keeping private links out of the log."""
 import asyncio
 import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -182,6 +183,95 @@ class Media(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(source.blocks)
         self.assertEqual(await source.bytes(1000, 700000), data[1000:701000])
         source.close()
+
+
+class Phone(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for change in (mock.patch.object(helper, "CONFIG_FILE", Path(folder.name) / "c.json"), mock.patch.object(helper, "CONFIG", {"tvs": []})):
+            change.start()
+            self.addCleanup(change.stop)
+        self.session = aiohttp.ClientSession()
+        self.manager = helper.Manager(self.session)
+        self.runner = web.AppRunner(helper.make_app(self.manager))
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        change = mock.patch.object(helper, "PORT", port)
+        change.start()
+        self.addCleanup(change.stop)
+        self.home = f"http://127.0.0.1:{port}"
+
+    async def asyncTearDown(self):
+        await self.session.close()
+        await self.runner.cleanup()
+
+    async def ask(self, path, body=None, **headers):
+        async with self.session.request("GET" if body is None else "POST", self.home + path, json=body, headers=headers) as r:
+            return r.status, await r.text()
+
+    async def pair(self, agent="iPhone"):
+        code = (await self.manager.phones.invite())["link"].rsplit("/", 1)[1]
+        status, text = await self.ask(f"/phone/pair/{code}", {}, **{"User-Agent": agent})
+        self.assertEqual(status, 200)
+        return code, json.loads(text)["key"]
+
+    async def test_pairing(self):
+        code, key = await self.pair()
+        self.assertEqual((await self.ask(f"/phone/{key}/"))[0], 200)
+        self.assertEqual((await self.ask(f"/phone/pair/{code}", {}))[0], 403)  # works once
+        self.assertEqual((await self.ask("/phone/wrong/"))[0], 403)
+        self.assertEqual((await self.ask("/phone/pair/wrong", {}))[0], 403)
+        self.assertNotIn(key, helper.CONFIG_FILE.read_text())
+        _, second = await self.pair("Android")
+        self.assertEqual([p["name"] for p in helper.CONFIG["phones"]], ["iPhone", "Android phone"])
+        await self.manager.phones.remove(helper.CONFIG["phones"][0]["id"])
+        self.assertEqual([(await self.ask(f"/phone/{k}/"))[0] for k in (key, second)], [403, 200])
+
+    async def test_code_expires(self):
+        code = (await self.manager.phones.invite())["link"].rsplit("/", 1)[1]
+        self.manager.phones.codes[code] = 0
+        self.assertEqual((await self.ask(f"/phone/pair/{code}", {}))[0], 403)
+
+    async def test_only_what_a_phone_may_do(self):
+        _, key = await self.pair()
+        self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": "pause"}))[0], 409)  # allowed, but there is no TV
+        self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": "update"}))[0], 403)
+        self.assertEqual((await self.ask(f"/phone/{key}/target", {"id": "unknown"}))[0], 403)
+        for path in ("manage", "status"):
+            self.assertEqual((await self.ask(f"/phone/{key}/{path}", {}))[0], 404)
+
+    async def test_only_from_home(self):
+        _, key = await self.pair()
+        self.assertEqual((await self.ask(f"/phone/{key}/", Host="evil.example"))[0], 403)
+        network = helper.ipaddress.ip_interface("192.0.2.1/24")
+        inside = helper.ipaddress.ip_interface("10.1.2.3/24")
+        with mock.patch.object(helper, "networks", lambda: [network, inside]):
+            for address, good in (("10.1.2.9", True), ("10.1.3.9", False), ("8.8.8.8", False), ("192.168.1.2", False), ("x", False)):
+                self.assertEqual(self.manager.phones.at_home(address), good, address)
+        with mock.patch.object(self.manager.phones, "at_home", lambda address: False):
+            self.assertEqual((await self.ask(f"/phone/{key}/"))[0], 403)
+            self.assertEqual((await self.ask("/phone/ping"))[0], 403)
+
+    async def test_no_links_on_the_phone(self):
+        secret = "https://addon.example/SECRETKEY/manifest.json"
+        full = self.manager.status()
+        full["now"] = {"info": {"name": "Film", "poster": secret, "background": None, "next": {"thumbnail": secret}},
+                       "choices": {"sub": secret, "delay": 0, "audio": [], "track": 1, "subs": [{"id": secret, "lang": "eng", "label": secret, "origin": secret}]}}
+        seen = self.manager.phones.status(full)
+        self.assertNotIn("SECRETKEY", json.dumps(seen))
+        self.assertEqual(seen["now"]["choices"]["sub"], seen["now"]["choices"]["subs"][0]["id"])
+        self.assertNotIn("log", seen)
+        with mock.patch.object(self.manager.follower, "choices", lambda: full["now"]["choices"]):
+            self.assertEqual(self.manager.phones.command({"do": "subs", "value": seen["now"]["choices"]["sub"]})["value"], secret)
+
+    async def test_a_phone_does_not_keep_the_app_open(self):
+        _, key = await self.pair()
+        async with self.session.get(f"{self.home}/phone/{key}/window") as r:
+            self.assertTrue((await r.content.readline()).startswith(b"data:"))
+            self.assertEqual((self.manager.windows, self.manager.seen_window), (0, False))
 
 
 class Config(unittest.TestCase):

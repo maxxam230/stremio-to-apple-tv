@@ -27,6 +27,7 @@ pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.11
 pywin32-ctypes==0.2.3
 requests==2.34.2
+segno==1.6.6
 setuptools==84.2.1
 six==1.17.0
 srptools==1.0.1

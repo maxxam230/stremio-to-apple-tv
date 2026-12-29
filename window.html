@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Stremio to Apple TV</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">
+<html lang="en"><head><meta charset="utf-8"><title>Stremio to Apple TV</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="icon" href="data:,"><link rel="apple-touch-icon" href="/phone/icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Stremio TV"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#110d1b"><meta name="referrer" content="no-referrer">
 <style>
 :root{color-scheme:dark;--bg:#110d1b;--panel:#1e182c;--raise:#2c2440;--text:#f6f2fb;--dim:#b8adc9;--accent:#b18cff;--ink:#1c0f38;--hot:#ffb27a}
 *{box-sizing:border-box;min-width:0}
@@ -48,6 +48,7 @@ h1{font-size:42px;line-height:1.02;letter-spacing:-.025em;font-weight:700;text-w
 [hidden]{display:none!important}
 button:disabled{opacity:.38;cursor:default}:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .app{min-height:700px}
+.keys,.pick,.next{position:relative}.art{pointer-events:none}
 .art img{width:100%;height:100%;object-fit:cover;object-position:center 22%;display:block}
 .gear{margin-left:auto}.pick{margin-bottom:16px}.pick:has(+ .next:not([hidden])){margin-bottom:8px}.next{margin-top:0}
 .tvs{overflow-x:auto;scrollbar-width:none}.tvs button{white-space:nowrap}.gear{flex:none}
@@ -69,6 +70,13 @@ h1{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow
 .code{display:flex;gap:8px;margin-top:8px}.code input{flex:1;font:inherit;font-size:22px;letter-spacing:.3em;color:inherit;background:#171023;border:1px solid #554878;border-radius:12px;padding:8px 14px}
 pre{margin:8px 0;padding:12px;border-radius:12px;background:#171023;max-height:200px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 Consolas,monospace;user-select:text}
 .ready .b{margin-top:26px;font-size:18px;padding:14px 26px}.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.qr{display:block;width:min(260px,70vw);margin:16px auto;border-radius:16px;overflow:hidden}.qr svg{display:block;width:100%}
+.phone .gear#gear{display:none}.phone{-webkit-tap-highlight-color:transparent;touch-action:manipulation}.phone .app{min-height:max(100dvh,560px);max-width:560px;margin:auto;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+@media (max-height:720px){.phone .art{height:380px}.phone h1{font-size:32px}.phone .bar{margin-top:30px}.phone .keys{margin:4px 0 14px}.phone .keys .play{width:72px;height:72px}}
+.phone .art::after{background:linear-gradient(#110d1b88 0,#110d1b22 18%,#110d1ba0 50%,#110d1be8 78%,var(--bg) 100%)}.linked b{flex:none}
+.keys button{flex:none}
+@media (max-width:400px){.keys{gap:14px}.pick{padding:0 12px}.pick .ic{display:none}.phone .vol{gap:4px}}
+@media (max-width:360px){.keys{gap:8px}.keys button{width:52px;height:52px}}
 @media (prefers-reduced-motion:reduce){.live i{animation:none}}
 </style></head><body><div class="app">
 <div class="art" id="art"><div id="scene"></div><img id="picture" alt="" hidden></div>
@@ -91,9 +99,11 @@ pre{margin:8px 0;padding:12px;border-radius:12px;background:#171023;max-height:2
 
 <div class="sheet" id="update" role="dialog" aria-modal="true" aria-labelledby="updateTitle" hidden><h2 id="updateTitle">An update is ready</h2><p style="margin-top:6px">Do you want to download it?</p><p id="updateNotes" style="margin-top:12px;white-space:pre-line;max-height:180px;overflow:auto"></p><p id="updateError" role="alert" style="margin-top:12px;color:var(--hot)"></p>
 <div class="row" id="updateButtons" style="margin-top:16px"><button class="b" id="updateIgnore">Ignore this update</button><span style="flex:1"></span><button class="b" id="updateNo">No</button><button class="b main" id="updateYes">Yes</button></div></div>
+<div class="sheet" id="qr" role="dialog" aria-modal="true" aria-labelledby="qrTitle" hidden><div class="hd"><h2 id="qrTitle">Connect a phone</h2><button class="gear close" aria-label="Close" style="background:none"></button></div><p id="qrText"></p><div class="qr" id="qrCode"></div></div>
 <div class="sheet" id="settings" role="dialog" aria-modal="true" aria-labelledby="setTitle" hidden><div class="hd"><h2 id="setTitle">Settings</h2><button class="gear close" aria-label="Close" style="background:none"></button></div>
 <div class="row" style="padding-left:8px"><strong>Your Apple TVs</strong><button class="b" id="scan">Find Apple TVs</button></div><p id="message" role="status"></p><div id="list"></div>
 <div id="again"><h3>Sound but no picture?</h3><div class="row"><p>Closes the video and opens it at the same spot.</p><button class="b" id="reload">Start again</button></div></div>
+<div class="row" style="padding-left:8px;margin-top:22px"><strong>Phones</strong><button class="b" id="invite">Connect a phone</button></div><div id="phones"></div>
 <h3>What the app has been doing</h3><pre id="log"></pre><div class="row" id="versionRow" style="margin:10px 0 8px"><p id="version"></p><button class="b main" id="updateOpen" hidden>Update</button></div><div class="row"><p>Closing this window stops the app.</p><button class="b" id="copy">Copy text</button></div></div>
 </div>
 <script>
@@ -116,7 +126,7 @@ const dusk=['#2b1f55','#c0587a','#ffb27a','#6d3a72','#4a2a5e','#241636','#3a2150
 const $ = id => document.getElementById(id);
 const clock = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = String(t % 60).padStart(2, '0'); return h ? h + ':' + String(m).padStart(2, '0') + ':' + x : m + ':' + x; };
 const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
-const web = value => /^https?:/i.test(value || '') ? value : '';
+const web = value => /^https?:|^picture\//i.test(value || '') ? value : '';
 const el = (tag, content, props) => { const e = Object.assign(document.createElement(tag), props); if (content) e.append(...[].concat(content)); return e; };
 const names = (() => { try { return new Intl.DisplayNames([navigator.language, 'en'], { type: 'language' }); } catch { return null; } })();
 const language = code => { if (!code) return ''; if (/^(und|mul|zxx)$/i.test(code)) return 'Unknown'; try { const n = names.of(code); return n === code ? code : n[0].toUpperCase() + n.slice(1); } catch { return code; } };
@@ -128,6 +138,7 @@ document.querySelectorAll('.ic').forEach((e, i) => { e.innerHTML = icons[i]; });
 document.querySelectorAll('.close').forEach(e => { e.innerHTML = CLOSE; });
 
 let s = null, got = 0, dragging = false, sheet = '', message = '', coding = null, opener = null, drawn = {};
+const PHONE = location.pathname.startsWith('/phone/'); document.documentElement.classList.toggle('phone', PHONE);
 const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'That did not work'); return d; });
 const control = body => post('controls/do', { ...body, tv: s && s.now && s.now.tv }).catch(e => { say(e.message); });
 const say = value => { message = value; text('message', value); };
@@ -155,7 +166,7 @@ function draw() {
   const n = s.now, info = n && n.info || {}, tv = s.tvs.find(t => t.id === s.target);
   if (changed('tvs', [s.tvs, s.target])) {
     $('tvs').replaceChildren(...(s.tvs.length ? s.tvs.map(t => [t.id, t.name, t.vlc]).concat([['pc', 'This PC', null]]) : []).map(([id, label, vlc]) => {
-      const b = el('button', [...(vlc !== null && id === s.target ? [el('b', '', { className: vlc === 'off' ? 'off' : '', title: VLC[vlc] })] : []), label], { onclick: () => post('manage', { do: 'target', id }).catch(e => say(e.message)) });
+      const b = el('button', [...(vlc !== null && id === s.target ? [el('b', '', { className: vlc === 'off' ? 'off' : '', title: VLC[vlc] })] : []), label], { onclick: () => (PHONE ? post('target', { id }) : post('manage', { do: 'target', id })).catch(e => say(e.message)) });
       b.setAttribute('aria-pressed', id === s.target); return b;
     })); $('tvs').hidden = !s.tvs.length;
   }
@@ -168,6 +179,7 @@ function draw() {
   if (!n) {
     let [big, more, button] = STREMIO[s.stremio] || ['Ready when you are', s.target === 'pc' ? 'Stremio plays on this PC now. Pick a TV at the top to change that.' : 'Play something in Stremio. It starts on ' + (tv ? tv.name : 'your TV') + '.', ''];
     if (!s.tvs.length) [big, more, button] = ['Add your Apple TV', 'On the Apple TV, install VLC and switch on Remote Playback in VLC. You only do this once.', 'Find Apple TVs'];
+    if (PHONE) { button = ''; if (!s.tvs.length) more = 'Do that in the app on the PC.'; else if (STREMIO[s.stremio] && s.stremio !== 'starting') [big, more] = ['Stremio isn’t linked', 'Press ' + (STREMIO[s.stremio][2]) + ' in the app on the PC.']; }
     text('big', big); text('more', more); text('main', button); $('main').hidden = !button;
     $('linked').hidden = !(s.tvs.length && s.stremio === 'on' && tv); text('linkedText', !tv ? '' : tv.vlc === 'off' ? 'Linked to Stremio. VLC opens by itself.' : 'Linked to Stremio and your Apple TV');
     if (tv && tv.vlc === 'off' && !tv.paired) text('linkedText', 'Linked to Stremio. Open VLC on the TV yourself.');
@@ -219,7 +231,9 @@ function update() {
   if (s.now && sheet === 'update') open('');
 }
 function settings() {
+  if (sheet === 'qr' && s.phones.length > before && !$('qrCode').hidden) { $('qrCode').hidden = true; text('qrTitle', 'Your phone is connected'); text('qrText', 'Tip: add the page to the phone’s home screen, so it opens like an app. It stays connected.'); }
   if (sheet !== 'settings') return;
+  if (changed('phones', s.phones)) $('phones').replaceChildren(...(s.phones.length ? s.phones.map(p => el('div', [el('div', [p.name, el('span', 'Can control the video')]), el('button', 'Remove', { className: 'b', onclick: e => { e.target.disabled = true; post('manage', { do: 'remove_phone', id: p.id }).catch(x => say(x.message)); } })], { className: 'tv' })) : [el('p', 'Use an iPhone or Android phone as the remote. Everyone can connect their own.')]));
   $('again').hidden = !(s.now && s.now.reload && s.now.state !== 'loading');
   if (!changed('list', [s.tvs, s.found, coding])) return;
   const busy = async (b, work) => { b.disabled = true; try { await work(); } catch (e) { say(e.message); } b.disabled = false; };
@@ -243,7 +257,7 @@ async function log() { try { const lines = (await fetch('status').then(r => r.js
 function open(name) {
   if (sheet === name) return;
   if (!sheet) opener = document.activeElement;
-  sheet = name; clearInterval(logs); $('choose').hidden = name !== 'choose'; $('settings').hidden = name !== 'settings'; $('update').hidden = name !== 'update'; $('shade').hidden = !name;
+  const sheetWas = sheet; sheet = name; clearInterval(logs); $('choose').hidden = name !== 'choose'; $('settings').hidden = name !== 'settings'; $('update').hidden = name !== 'update'; if (sheetWas === 'qr') post('manage', { do: 'cancel_invite' }).catch(() => {}); $('qr').hidden = name !== 'qr'; $('shade').hidden = !name;
   if (name === 'choose') { drawn.options = ''; options(); } if (name === 'settings') { drawn.list = ''; settings(); log(); logs = setInterval(log, 1000); }
   if (name) $(name).querySelector(name === 'update' ? '#updateYes' : '.close').focus(); else if (opener) opener.focus();
 }
@@ -267,6 +281,8 @@ $('gear').onclick = () => open('settings'); $('shade').onclick = () => { if (!s 
 $('updateOpen').onclick = () => { asked = true; open('update'); };
 $('updateNo').onclick = () => open(''); $('updateIgnore').onclick = () => { post('manage', { do: 'ignore_update' }).catch(e => say(e.message)); open(''); };
 $('updateYes').onclick = () => { text('updateError', ''); post('manage', { do: 'update' }).catch(e => { if (s) text('updateError', 'The update did not work: ' + e.message); }); };
+let before = 0;
+$('invite').onclick = async () => { try { const q = await post('manage', { do: 'invite' }); $('qrCode').innerHTML = q.svg; $('qrCode').firstChild.setAttribute('role', 'img'); $('qrCode').firstChild.setAttribute('aria-label', 'QR code'); before = s.phones.length; $('qrCode').hidden = false; text('qrTitle', 'Connect a phone'); text('qrText', 'Scan this with the phone’s camera, on the same Wi-Fi as this PC. The code works once, for 10 minutes.'); open('qr'); } catch (e) { say(e.message); } };
 $('scan').onclick = scan; $('copy').onclick = () => navigator.clipboard.writeText($('log').textContent).then(() => { text('copy', 'Copied'); setTimeout(() => text('copy', 'Copy text'), 1500); });
 $('main').onclick = () => { if (!s.tvs.length) return scan(); $('main').hidden = true; post('manage', { do: 'stremio' }).catch(e => { text('more', e.message); $('main').hidden = false; }); };
 $('picture').onload = () => { $('picture').hidden = false; $('scene').hidden = true; }; $('picture').onerror = () => { $('picture').hidden = true; $('scene').hidden = false; };
@@ -278,10 +294,23 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => { if (e.key === ' ' && s && s.now && !sheet) e.preventDefault(); }); // or a focused button reacts twice
 
-const link = new EventSource('window'); // the app also uses this connection to see that its window is open
-link.onmessage = e => { s = JSON.parse(e.data); got = performance.now(); update(); if (!dragging) draw(); };
-let restarting = false;
-link.onerror = () => { if (s) { restarting = s.updating !== null; s = null; drawn = {}; open(''); } $('playing').hidden = true; $('playing').style.display = 'none'; $('ready').hidden = false; $('main').hidden = $('linked').hidden = true; text('big', restarting ? 'Starting the new version…' : 'The app has stopped'); text('more', restarting ? 'This can take a few seconds.' : 'Close this window and start it again.'); };
+let link = null; // the app also uses this connection to see that its window is open
+const lost = () => { $('playing').hidden = true; $('playing').style.display = 'none'; $('ready').hidden = false; $('main').hidden = $('linked').hidden = true; };
+const heard = e => { s = JSON.parse(e.data); got = performance.now(); update(); if (!dragging) draw(); };
+let restarting = false, again = 0;
+const failed = async () => {
+  if (s) { restarting = s.updating !== null; s = null; drawn = {}; open(''); }
+  lost();
+  if (!PHONE) { text('big', restarting ? 'Starting the new version…' : 'The app has stopped'); text('more', restarting ? 'This can take a few seconds.' : 'Close this window and start it again.'); return; }
+  text('big', 'Connecting…'); text('more', 'Open the app on the PC, and use the same Wi-Fi.');
+  const answer = await fetch(location.href, { cache: 'no-store' }).then(r => r.status, () => 0);
+  if (answer === 403) { link.close(); text('big', 'This phone isn’t connected'); text('more', 'In the app on the PC, press Connect a phone and scan the code.'); return; }
+  clearTimeout(again); again = setTimeout(connect, 2000);
+};
+function connect() { if (link) link.close(); link = new EventSource('window'); link.onmessage = heard; link.onerror = failed; }
+connect();
+// A phone cuts the connection when its screen goes off.
+if (PHONE) document.addEventListener('visibilitychange', () => { if (!document.hidden) connect(); });
 setInterval(tick, 250);
 }
 </script></body></html>

@@ -42,6 +42,17 @@ IF IT DOESN'T WORK
 - "This Stremio can't be linked": update Stremio. Until then, use the cast button in Stremio.
 - No Apple TV found: turn off any VPN on the PC, and check that both are on the same network.
 
+YOUR PHONE AS THE REMOTE
+- In the app, press the button at the top right, then "Connect a phone". Scan the code with the
+  phone's camera, on the same Wi-Fi as the PC. This works on iPhone and Android.
+- Add the page to the phone's home screen, so it opens like an app. It stays connected, also after
+  you close the app on the PC, but the app has to be open to use it.
+- Everyone can connect their own phone, and all phones control the video of this PC. For another PC,
+  scan the code in the app on that PC.
+- To disconnect a phone, press Remove next to it.
+- The phone can't connect? Check that it is on the same Wi-Fi, not a guest network, and that Windows
+  allows the app on private networks. If it stops working after your router restarts, scan again.
+
 UPDATES
 - When you open the app, it asks GitHub if there is a newer version. Then a small window asks if you
   want it: Yes, No, or Ignore this update. It never updates by itself or during a video.

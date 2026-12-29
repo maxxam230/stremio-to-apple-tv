@@ -1,5 +1,11 @@
 # Changes
 
+## 1.1.0
+
+- Your phone is a remote now, iPhone or Android. In the settings, press Connect a phone and scan the code. There is nothing to install.
+- A phone stays connected until you remove it in the settings. Everyone can connect their own.
+- Only connected phones on your own network can control the video.
+
 ## 1.0.0
 
 - First version on GitHub.
