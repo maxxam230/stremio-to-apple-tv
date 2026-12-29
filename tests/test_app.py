@@ -124,6 +124,14 @@ def mkv(*defaults):
     return part("1a45dfa3", b"\0" * 8) + part("18538067", part("1654ae6b", tracks) + part("1f43b675", b"\0" * 5000))
 
 
+def mp4(tracks=2, front=True):
+    """An .mp4 with a picture and some audio tracks, and its index at the front or at the end."""
+    box = lambda kind, data: (8 + len(data)).to_bytes(4, "big") + kind + data
+    trak = lambda kind: box(b"trak", box(b"tkhd", b"\0\0\0\1" + b"\0" * 80) + box(b"mdia", box(b"mdhd", b"\0" * 24) + box(b"hdlr", b"\0" * 8 + kind + b"\0" * 12)))
+    parts = [box(b"moov", box(b"mvhd", b"\0" * 100) + trak(b"vide") + trak(b"soun") * tracks), box(b"mdat", b"\5" * 9000)]
+    return box(b"ftyp", b"isom" * 4) + b"".join(parts if front else parts[::-1])
+
+
 class Media(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.files, self.asked = {}, 0
@@ -174,13 +182,25 @@ class Media(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await source.only_audio(9))
             source.close()
 
+    async def test_audio_tracks_in_mp4(self):
+        for front in (True, False):
+            self.files["/v.mp4"] = data = mp4(3, front)
+            source = media.Source(self.session, self.address + "/v.mp4")
+            self.assertTrue(await source.only_audio(2))
+            seen = bytearray(data)
+            for place, value in source.patches.items():
+                seen[place] = value
+            self.assertEqual((seen.count(b"trak"), seen.count(b"free"), len(seen)), (2, 2, len(data)))
+            self.assertFalse(await source.only_audio(4))
+            source.close()
+
     async def test_works_again_after_forgetting(self):
         self.files["/v.mkv"] = data = mkv(1) + bytes(range(256)) * 9000
         source = media.Source(self.session, self.address + "/v.mkv")
         await source.open()
         self.assertEqual(await source.bytes(0, len(data)), data)
         source.close()
-        self.assertFalse(source.blocks)
+        self.assertLessEqual(len(source.blocks), media.START)  # only the beginning
         self.assertEqual(await source.bytes(1000, 700000), data[1000:701000])
         source.close()
 

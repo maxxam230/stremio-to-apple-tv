@@ -6,6 +6,9 @@
 - A phone stays connected until you remove it in the settings. Everyone can connect their own.
 - Only connected phones on your own network can control the video.
 - On the PC, the app has a wide layout when you make the window bigger, and a full screen button (or press F). It remembers its size.
+- VLC stays open when you switch the audio track or go to the next episode. If it does quit, the app opens it again and goes on where you were.
+- Skipping right after the start no longer closes the video.
+- Another audio track in an .mp4 no longer needs a conversion, so it starts faster and skips quickly.
 
 ## 1.0.0
 

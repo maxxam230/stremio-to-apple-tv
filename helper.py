@@ -208,19 +208,23 @@ class Vlc:
         self.sent = {}  # what this PC asked for, and when
         self.aim = self.left = 0
         self.seeker = None
+        self.lost = 0.0  # since when the connection is gone during a video
         self.on_change = lambda: None
         self.on_remote = lambda text: None  # something was done with the TV remote
         self.reset()
 
     def reset(self):
+        if self.seeker:
+            self.seeker.cancel()
         self.playing = False
         self.active = False
         self.opening = False  # a video was sent, but it hasn't started yet
         self.waiting = False  # VLC is loading
         self.closing = False  # it was told to close the video
         self.settled = 0.0  # until then, old positions may still arrive after a skip
+        self.lost = 0.0
         self.title = ""
-        self.time = self.duration = 0
+        self.time = self.duration = 0  # VLC tells the duration a moment after it starts
         self.stamp = 0.0
         self.waiter = asyncio.Event()
 
@@ -230,7 +234,7 @@ class Vlc:
 
     def status(self):
         if not self.connected:
-            return "off"
+            return "loading" if self.lost else "off"
         if self.closing:
             return "idle"
         if self.opening or (self.active and self.waiting):
@@ -263,8 +267,12 @@ class Vlc:
                         self.ws = await self.session.ws_connect(f"ws://{host}:{port}/", timeout=aiohttp.ClientWSTimeout(ws_close=2), max_msg_size=0)
                     except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
                         continue
-                    self.reset()
-                    self.heard = 0.0
+                    if self.lost:  # go on where it was. If VLC has no video any more, it stays silent.
+                        self.lost, self.heard = 0.0, time.monotonic()
+                        self.sent.pop("seekTo", None)
+                    else:
+                        self.reset()
+                        self.heard = 0.0
                     self.port = port
                     if self.tv.get("port") != port:
                         self.tv["port"] = port
@@ -291,9 +299,20 @@ class Vlc:
 
     def drop(self):
         ws, self.ws = self.ws, None
-        self.gone()
+        if self.active and not self.closing:
+            # A busy VLC can lose the connection and still go on, so first try to get it back.
+            self.mark(self.position())
+            self.lost = time.monotonic()
+            self.on_change()
+            log(f"{self.tv['name']}: lost the connection to VLC, trying again")
+        else:
+            self.closed()
         if ws is not None and not ws.closed:
             asyncio.create_task(ws.close())
+
+    def closed(self):
+        self.lost = 0.0
+        self.gone()
         log(f"{self.tv['name']}: VLC was closed")
 
     def gone(self):
@@ -365,14 +384,17 @@ class Vlc:
             try:
                 if not self.connected:
                     await self.connect()
-                    if not self.connected:
+                    if self.lost and time.monotonic() - self.lost > 4:
+                        self.closed()
+                    if not self.connected and not self.lost:
                         await asyncio.sleep(1)
                     continue
                 await self.send(type="playing")
                 silent = time.monotonic() - self.heard
-                if self.active and silent > 3.5:
+                patience = 15 if self.waiting or self.asked("seekTo", within=20) else 5  # loading keeps it busy
+                if self.active and silent > patience:
                     self.gone()
-                if silent > 6 and time.monotonic() - checked > 8:
+                if silent > patience + 2 and time.monotonic() - checked > 8:
                     checked = time.monotonic()
                     host = self.remote.host
                     if not await self.answers(host, self.port) and not await self.answers(host, self.port) and self.connected:
@@ -399,20 +421,33 @@ class Vlc:
 
     async def clear(self):
         """Close what is playing, and wait until VLC has really closed it."""
+        # VLC can crash when its connection is used to close a video, but not when the remote's back button does it.
+        if (self.active or self.opening) and self.connected and self.remote.paired:
+            self.closing = True
+            try:
+                await asyncio.wait_for(self.remote.press("menu"), 3)
+                await self.until_closed(1.5)
+            except Exception as e:
+                log(f"{self.tv['name']}: could not press back:", e or type(e).__name__)
         if (self.active or self.opening) and await self.send(type="ended"):
-            sent, self.closing = time.monotonic(), True
-            while time.monotonic() - sent < 3:
-                await asyncio.sleep(0.2)
-                if not self.active and not self.opening:
-                    break
-                await self.send(type="playing")
-                if time.monotonic() - max(self.heard, sent) > 1:
-                    break  # no answer means no video
-            self.closed_at = time.monotonic()
+            self.closing = True
+            await self.until_closed(3)
         rest = self.CLOSING - (time.monotonic() - self.closed_at)
         if rest > 0:
             await asyncio.sleep(rest)
         self.reset()
+
+    async def until_closed(self, seconds):
+        sent = time.monotonic()
+        while time.monotonic() - sent < seconds:
+            await asyncio.sleep(0.2)
+            if not self.active and not self.opening:
+                break
+            await self.send(type="playing")
+            if time.monotonic() - max(self.heard, sent) > 1:
+                self.gone()  # no answer means no video
+                break
+        self.closed_at = time.monotonic()
 
     async def seek(self, ms):
         """Skip. The first press goes out right away, and quick presses after it become one jump."""
@@ -423,12 +458,30 @@ class Vlc:
         self.settled = time.monotonic() + 3
         self.on_change()
         if self.seeker is None or self.seeker.done():
-            await self.send(type="seekTo", currentTime=int(ms))
-            self.seeker = asyncio.create_task(self.gather(ms))
+            if self.duration:
+                await self.send(type="seekTo", currentTime=int(ms))
+                self.seeker = asyncio.create_task(self.gather(ms))
+            else:
+                self.seeker = asyncio.create_task(self.wait_for_length())
+
+    async def wait_for_length(self):
+        """VLC divides by the length of the video when it skips. Before it knows the length, that ends the video or crashes it."""
+        began = time.monotonic()
+        while not self.duration:
+            if not self.active or self.closing or time.monotonic() - began > 20:
+                self.settled = 0.0
+                return
+            self.settled = time.monotonic() + 3
+            await self.send(type="playing")
+            await asyncio.sleep(0.2)
+        sent = self.aim
+        self.settled = time.monotonic() + 3
+        await self.send(type="seekTo", currentTime=int(sent))
+        await self.gather(sent)
 
     async def gather(self, sent):
         await asyncio.sleep(0.5)
-        while self.aim != sent and self.active:
+        while self.aim != sent and self.active and not self.closing:
             last = None
             while last != self.aim:
                 last = self.aim
@@ -639,7 +692,8 @@ class Player:
             return
         if not following and not self.remote.paired:
             raise RuntimeError("open VLC on it and switch on Remote Playback, then try again")
-        await self.vlc.clear()
+        if following:
+            following = await self.close_video()
         self.vlc.mark(self.goal)
         if generation != self.generation:
             return
@@ -653,17 +707,17 @@ class Player:
             await self.usual_track(video)
             if generation != self.generation:
                 return
-        playing = False
+        playing, link = False, ""
         if (sub_link and not self.link_failures and self.tv.get("link_failures", 0) < 3 and not convert_audio) or not following:
             # Only a link can carry a subtitle file, and only a link works without Remote Playback.
             if self.remote.paired:
-                link = f"vlc-x-callback://x-callback-url/stream?url={quote(self.link(video), safe='')}"
+                launch = f"vlc-x-callback://x-callback-url/stream?url={quote(self.link(video), safe='')}"
                 if sub_link:
-                    link += f"&sub={quote(sub_link, safe='')}"
+                    launch += f"&sub={quote(sub_link, safe='')}"
                 self.fetched = False
                 self.say(f"If {self.name} asks to open VLC, choose Open.")
                 self.vlc.opening = True
-                await self.remote.open(link)
+                await self.remote.open(launch)
                 self.log("sent the video", "with subtitles" if sub_link else "")
                 playing = following and await self.confirm(generation)
                 if generation != self.generation:
@@ -679,9 +733,8 @@ class Player:
                 self.log("Stremio converts the video", "for the audio track" if convert_audio else "to draw the subtitles into the picture")
                 source, self.burned, self.base = converted_link(video, subs if sub_link else "", delay, audio, start), True, start
             self.say(f"Starting the video on {self.name}…")
-            self.vlc.reset()
-            self.vlc.opening = True
-            await self.vlc.send(type="openURL", url=self.link(source, self.burned))
+            link = self.link(source, self.burned)
+            await self.send_video(link, start)
             if start > 1000 and not self.burned:
                 self.vlc.settled = time.monotonic() + 60  # it begins at 0:00, and moves to the right place in a moment
             self.log("sent the video to VLC", "(converted by Stremio)" if self.burned else "")
@@ -697,9 +750,21 @@ class Player:
             self.log("Remote Playback is off in VLC, so the time in Stremio is a guess" + (" and the video starts at the beginning" if start > 5000 else ""))
             return
         try:
+            tries, sent = 1, time.monotonic()
             for _ in range(90):
                 if generation != self.generation:
                     return
+                gone = not self.vlc.connected
+                if link and tries < 4 and (gone or (not self.fetched and time.monotonic() - sent > 8)):
+                    # It quit, or was still busy closing the previous video and missed the new one.
+                    self.log("VLC quit, so it opens again" if gone else "VLC did not react, so it gets the video again")
+                    if not await self.prepare(True):
+                        raise RuntimeError("VLC could not be opened again")
+                    if generation != self.generation:
+                        return
+                    self.vlc.mark(self.goal)
+                    await self.send_video(link, start)
+                    tries, sent = tries + 1, time.monotonic()
                 await self.vlc.send(type="playing")
                 try:
                     await asyncio.wait_for(self.vlc.waiter.wait(), 0.5)
@@ -727,9 +792,16 @@ class Player:
             self.hold = False
             await self.pause()
 
-    async def prepare(self):
+    async def send_video(self, link, start):
+        self.vlc.reset()
+        self.vlc.mark(start)
+        self.vlc.opening, self.fetched = True, False
+        if not await self.vlc.send(type="openURL", url=link):
+            self.log("VLC was not there to receive the video")
+
+    async def prepare(self, again=False):
         """Open VLC. Returns whether this PC can follow it."""
-        if self.remote.paired and not (self.vlc.connected and (self.vlc.active or time.monotonic() - self.prepared < 10)):
+        if self.remote.paired and (again or not (self.vlc.connected and (self.vlc.active or time.monotonic() - self.prepared < 10))):
             # By name, because the Apple TV asks for permission when an app is opened with a link.
             self.say(f"Opening VLC on {self.name}…")
             began = time.monotonic()
@@ -747,7 +819,15 @@ class Player:
         self.generation += 1
         self.state, self.showing, self.halted, self.base = "TRANSITIONING", None, False, 0
         if await self.prepare():
-            await self.vlc.clear()
+            await self.close_video()
+
+    async def close_video(self):
+        """Close the previous video, and make sure that VLC is still there for the next one."""
+        closes = self.vlc.active or self.vlc.opening
+        await self.vlc.clear()
+        if not self.vlc.connected:
+            self.log("VLC quit while closing the previous video, so it opens again")
+        return await self.prepare(True) if closes or not self.vlc.connected else True
 
     def place(self):
         """Where the video is, in the original."""
@@ -768,6 +848,8 @@ class Player:
             self.open(*self.showing, ms)  # Stremio has to convert it from there
         elif self.vlc.connected and (self.vlc.active or self.vlc.opening):
             await self.vlc.seek(ms)
+        elif self.vlc.lost and not self.burned:
+            self.vlc.mark(ms)  # it goes on there when VLC is back
 
     async def reload(self):
         """Close the video and open it again at the same place."""

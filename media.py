@@ -31,6 +31,7 @@ class Source:
         self.jobs = set()
         self.at = 0  # the byte that was sent last
         self.patches = {}  # byte position -> value
+        self.audio = None  # what audio_tracks found
         self.stamp = time.monotonic()
 
     # -- from the internet -------------------------------------------------------
@@ -199,29 +200,67 @@ class Source:
     def close(self):
         for job in self.jobs:
             job.cancel()
-        self.blocks.clear()
+        for i in [i for i in self.blocks if i >= START]:  # the beginning is small, and needed to start again
+            del self.blocks[i]
 
     # -- another audio track -------------------------------------------------------
     async def only_audio(self, wanted):
-        """Let the TV see just one audio track (1 is the first) by changing the type of the others in the file's
-        header. Everything keeps its place, so skipping works as usual. Returns False if this file can't do it."""
+        """Let the TV see just one audio track (1 is the first) by changing the type of the others in the header of an
+        .mkv or .mp4. Everything keeps its place, so skipping works as usual. Returns False if this file can't do it."""
         self.patches = {}
-        found = [place for place, _ in await self.audio_tracks()]
+        found = await self.audio_tracks()
         if not 1 <= wanted <= len(found):
             return False
-        self.patches = {p: CONTROL for n, p in enumerate(found, 1) if n != wanted}
+        self.patches = {p: value for n, (hide, show, _) in enumerate(found, 1) for p, value in (show if n == wanted else hide).items()}
         return True
 
     async def prefers_other_audio(self):
         """Whether the file marks another audio track than the first one as its usual one."""
-        usual = [default for _, default in await self.audio_tracks()]
+        usual = [default for *_, default in await self.audio_tracks()]
         return bool(usual) and not usual[0] and any(usual)
 
     async def audio_tracks(self):
-        """For each audio track: where its type is in the file, and whether it is marked as the usual one."""
-        await self.open()
-        if self.plain or (await self.bytes(0, 4)) != b"\x1a\x45\xdf\xa3":
+        """For each audio track: which bytes to change to hide it or to show it, and whether it is marked as the usual one."""
+        if self.audio is None:
+            await self.open()
+            if self.plain:
+                return []
+            head = await self.bytes(0, 8)
+            self.audio = await self.mkv_audio() if head[:4] == b"\x1a\x45\xdf\xa3" else await self.mp4_audio() if head[4:] == b"ftyp" else []
+        return self.audio
+
+    async def mp4_audio(self):
+        at = 0
+        while at + 8 <= self.size:
+            head = await self.bytes(at, 16)
+            size, skip = int.from_bytes(head[:4], "big"), 8
+            if size == 1:
+                size, skip = int.from_bytes(head[8:16], "big"), 16
+            if size < skip:
+                return []
+            if head[4:8] == b"moov":
+                break
+            at += size
+        else:
             return []
+        if size > 64 * 1024 * 1024:
+            return []
+        data, found = await self.bytes(at + skip, size - skip), []
+        for kind, start, end in boxes(data, 0, len(data)):
+            if kind != b"trak":
+                continue
+            parts = {k: (s, e) for k, s, e in boxes(data, start, end)}
+            inside = {k: (s, e) for k, s, e in boxes(data, *parts.get(b"mdia", (0, 0)))}
+            handler = inside.get(b"hdlr", (0, 0))[0]
+            if handler and data[handler + 8:handler + 12] == b"soun":
+                header = parts.get(b"tkhd", (0, 0))[0]
+                on = data[header + 3] if header else 1  # VLC leaves out a track that is switched off here
+                show = {} if on & 1 else {at + skip + header + 3: on | 1}
+                place = at + skip + start - 4  # the word "trak". Players skip parts that are called "free".
+                found.append(({place + n: value for n, value in enumerate(b"free")}, show, bool(on & 1)))
+        return found
+
+    async def mkv_audio(self):
         tracks = await self.find_tracks()
         if not tracks or not tracks[1]:
             return []
@@ -234,7 +273,7 @@ class Source:
             place, length = parts.get(0x83, (0, 0))
             if length == 1 and data[place] == 2:
                 flag, length = parts.get(0x88, (0, 0))
-                found.append((start + place, bool(data[flag]) if length == 1 else True))
+                found.append(({start + place: CONTROL}, {}, bool(data[flag]) if length == 1 else True))
         return found
 
     async def find_tracks(self):
@@ -251,6 +290,20 @@ class Source:
             else:
                 at += skip + size
         return None
+
+
+def boxes(data, at, end):
+    """The parts of an .mp4: name, and where the contents begin and end."""
+    while at + 8 <= end:
+        size, skip = int.from_bytes(data[at:at + 4], "big"), 8
+        if size == 1:
+            size, skip = int.from_bytes(data[at + 8:at + 16], "big"), 16
+        elif size == 0:
+            size = end - at
+        if size < skip or at + size > end:
+            return
+        yield data[at + 4:at + 8], at + skip, at + size
+        at += size
 
 
 def element(data):

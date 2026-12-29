@@ -290,11 +290,18 @@ class Follower:
         if s and p:
             status = p.vlc.status()
             busy = p.state == "TRANSITIONING" or s["choosing"]
+            if p.vlc.lost:
+                s["at"] = p.place()
             if not busy and status in ("playing", "paused"):
                 self.started, self.over = True, False
                 self.paused = status == "paused"
                 s["at"] = p.place()
             elif not busy and self.started and status in ("idle", "off") and not self.over and not p.stopping:
+                if status == "off" and not p.halted and p.vlc.asked("seekTo", within=30) and time.monotonic() - s.get("again", -99) > 60:
+                    s["again"] = time.monotonic()
+                    log("VLC closed after a skip, so it opens again")
+                    self.show(s["at"])
+                    return
                 # It ended, or someone stopped it on the TV.
                 self.over = self.paused = True
                 length = p.length()
