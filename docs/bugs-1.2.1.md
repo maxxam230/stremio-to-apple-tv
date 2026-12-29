@@ -84,6 +84,12 @@ The owner heard the video and saw VLC's main menu. Pause and play worked. The lo
 
 **Tests.** `FakeVlc(stop_takes=...)` with 0, 2, 3.5, 4.5, 5, 6 and 11: "no picture" stays 0, and the video plays. Add a stand-in state "plays without its screen", in which menu leaves VLC, and test the button.
 
+After "Start again" the picture did come back.
+
+## Open: the sound comes back a little later after play
+
+The owner sees this sometimes after a pause. The sound is in step once it is there. The app sends one `play`, so it probably happens in VLC or the TV (a guess). First compare with pausing on the TV's own remote. If that has the same delay, this app can't change it.
+
 ## Volume out of the window
 
 Remove the − and + from `window.html`, its up and down keys, and the volume in the help texts. The phone uses the same page, so there too. Remove `volume` from `manager.py`'s status and the phone's allowed commands if nothing else uses them.
