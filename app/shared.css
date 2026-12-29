@@ -1,0 +1,189 @@
+/* What the window and the page of the phones share. Each has its own colours. */
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    16px/1.4 'Segoe UI Variable Text',
+    'Segoe UI',
+    Inter,
+    system-ui,
+    sans-serif;
+  overflow: hidden auto;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+svg.i {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+  flex: none;
+}
+.tvs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--over);
+}
+.tvs button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  color: var(--dim);
+  font-weight: 600;
+  font-size: 15px;
+}
+.tvs button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--on-text);
+}
+.tvs b {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2ea566;
+}
+.gear {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--over);
+  display: grid;
+  place-items: center;
+}
+.sheet {
+  position: absolute;
+  inset: auto 0 0;
+  background: var(--sheet);
+  border-radius: 24px 24px 0 0;
+  padding: 20px 16px 16px;
+  box-shadow: 0 -20px 60px #000a;
+}
+.shade {
+  position: absolute;
+  inset: 0;
+  background: var(--shade);
+}
+.sheet h2 {
+  font-size: 22px;
+  padding: 0 8px;
+  letter-spacing: -0.01em;
+}
+.sheet .hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+[hidden] {
+  display: none !important;
+}
+button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.gear {
+  margin-left: auto;
+}
+.tvs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tvs button {
+  white-space: nowrap;
+}
+.gear {
+  flex: none;
+}
+.tvs b.off {
+  background: #8b809c;
+}
+.gear:hover,
+.keys .side:hover:not(:disabled) {
+  background: var(--raise-more);
+}
+.sheet {
+  max-height: 88%;
+  overflow: auto;
+  z-index: 3;
+}
+.shade {
+  z-index: 2;
+  position: fixed;
+  border-radius: 0;
+  width: 100%;
+}
+.sheet {
+  position: fixed;
+}
+.sheet p {
+  padding: 0 8px;
+  color: var(--dim);
+  font-size: 15px;
+}
+.b {
+  background: var(--button);
+  border-radius: 12px;
+  padding: 10px 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.b:hover:not(:disabled) {
+  background: var(--button-more);
+}
+.b.main {
+  background: var(--accent);
+  color: var(--ink);
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+@media (min-width: 900px) {
+  .sheet {
+    inset: auto 32px 32px auto;
+    width: 480px;
+    border-radius: 24px;
+  }
+}
+.dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--hot);
+}

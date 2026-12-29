@@ -3,6 +3,11 @@
 ## 2.0.0
 
 - Everything starts on "This PC". The TV is only used once you pick it, and then it stays: also for the next episode. Pick "This PC" again, and VLC closes on the TV.
+- The controls are now inside Stremio. At the top right of every page you pick the TV or this PC.
+- While a video is on the TV, Stremio's player shows its picture and title, which TV it is on, and buttons for 30 seconds back and forward. Audio, subtitles and their timing are in Stremio's own menus.
+- One thing to open and close: the app opens Stremio, and closing Stremio stops the video and closes VLC and the app.
+- The app's own window is now only for settings: Apple TVs, phones with the QR code, updates and help. The phone keeps all its buttons.
+- For problems: the text under Help now also says who pressed what, and what came just before VLC closed. A console can follow it.
 - Stricter checks.
 
 ## 1.2.2

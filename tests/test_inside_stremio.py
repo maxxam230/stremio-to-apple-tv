@@ -1,0 +1,247 @@
+"""The controls inside Stremio's page, and closing together with Stremio."""
+from stage import FromStremio, OnStage, until  # first: it locks the network and the settings file
+import json
+import time
+import unittest
+from unittest import mock
+
+import base
+import stremio
+import window
+from follow import understood
+
+
+class Panel(FromStremio):
+    """What the page gets to see, and what its buttons may do."""
+
+    async def open(self, **vlc):
+        s = await self.set(**vlc)
+        s.follower.chosen = "pc"
+        s.windows = []
+        s.manager.open_window = lambda: s.windows.append(1)
+        s.link_stremio()
+        await until(lambda: s.panel)
+        return s
+
+    async def test_what_it_shows(self):
+        s = await self.playing()
+        await until(lambda: s.panel.get("video") and s.panel["video"]["name"] and s.panel["message"]["title"] == "Playing on TV")
+        self.assertEqual((s.panel["target"], s.panel["message"]["title"], s.panel["video"]["name"]), ("tv", "Playing on TV", "A film"))
+        self.assertEqual(s.panel["tvs"], [{"id": "tv", "name": "TV"}])
+        self.assertTrue(s.panel["again"])
+        for secret in ("credentials", "log", "address", "identifier", str(s.films)):
+            self.assertNotIn(secret, json.dumps(s.panel))
+
+    async def test_no_video_on_this_pc(self):
+        s = await self.open()
+        self.assertEqual((s.panel["target"], s.panel["video"], s.panel["again"]), ("pc", None, False))
+
+    async def test_picking_a_tv(self):
+        s = await self.open()
+        await s.stremio("choose", tv="tv")
+        await until(lambda: s.vlc.count("launch") and s.panel["target"] == "tv")
+        await s.stremio("choose", tv="pc")
+        await until(lambda: ("button", "home") in s.vlc.log and s.panel["target"] == "pc")
+
+    async def test_only_a_tv_that_exists(self):
+        s = await self.open()
+        await s.stremio("choose", tv="another")
+        self.assertEqual(s.follower.target, "pc")
+        self.assertEqual(s.vlc.count("launch"), 0)
+
+    async def test_picking_the_same_tv_leaves_the_video(self):
+        s = await self.playing()
+        opened = s.vlc.count("open")
+        await s.stremio("choose", tv="tv")
+        self.assertTrue(s.vlc.playing)
+        self.assertEqual(s.vlc.count("open"), opened)
+
+    async def test_start_again(self):
+        s = await self.playing(start=60_000)
+        await s.settled()
+        opened = s.vlc.count("open")
+        await s.stremio("again")
+        await until(lambda: s.vlc.count("open") == opened + 1 and s.vlc.playing)
+
+    async def test_start_again_without_a_video(self):
+        s = await self.open()
+        await s.stremio("again")
+        self.assertEqual(s.vlc.count("open"), 0)
+
+    async def test_the_button_of_the_message(self):
+        s = await self.playing()
+        await s.settled()
+        await s.vlc.press("menu")
+        await until(lambda: s.message["do"] == "play")
+        await s.stremio("fix", do="retry")  # of a message that is gone
+        self.assertFalse(s.vlc.playing)
+        await s.stremio("fix", do="play")
+        await s.plays()
+
+    async def test_the_settings(self):
+        s = await self.open()
+        await s.stremio("settings")
+        self.assertEqual(s.windows, [1])
+
+    async def test_a_button_that_searches_only_opens_the_window(self):
+        s = await self.open()
+        s.manager.players.clear()
+        self.assertEqual(s.message["do"], "scan")
+        await s.stremio("fix", do="scan")
+        self.assertEqual(s.windows, [1])
+
+    async def test_a_panel_that_fails_leaves_the_video_alone(self):
+        s = await self.playing()
+        s.placed = RuntimeError("its own fault")
+        s.panel = None
+        await s.stremio("skip", by=30_000)
+        await until(lambda: s.vlc.now() > 29_000 and s.vlc.playing)
+
+    async def test_a_panel_without_a_place(self):
+        s = await self.set()
+        s.placed = False
+        s.link_stremio()
+        s.follower.linked_at = time.monotonic() - 60
+        await until(lambda: not s.follower.panel)
+        self.assertEqual(s.manager.needs_window(), "panel")
+        s.placed = True
+        await until(lambda: s.follower.panel)
+
+    def test_what_the_page_may_say(self):
+        for good in ({"type": "choose", "tv": "x"}, {"type": "again"}, {"type": "fix", "do": "play"}, {"type": "settings"}, {"type": "window", "open": False}):
+            self.assertTrue(understood(good), good)
+        for bad in ({"type": "choose"}, {"type": "choose", "tv": 1}, {"type": "fix", "do": None}, {"type": "window", "open": "no"}, {"type": "pair"}, {"type": "launch"}, {"type": "log"}):
+            self.assertFalse(understood(bad), bad)
+
+
+class WhoDidIt(FromStremio):
+    """When VLC closes, the log has to show what came before."""
+
+    async def test_the_log_says_who_and_what(self):
+        s = await self.playing()
+        await s.settled()
+        base.RECENT.clear()
+        await s.manager.controls.do("skip", 30_000, source="phone", who="iPhone 2")
+        await until(lambda: s.vlc.count("seekTo"))
+        s.vlc.crash("test")
+        await until(lambda: any("VLC was closed" in line for line in base.RECENT))
+        text = "\n".join(base.RECENT)
+        self.assertIn("skip from iPhone 2", text)
+        self.assertRegex(text, r"VLC was closed \(\d+\.\ds after seekTo\)")
+
+    async def test_the_log_says_who_picked_a_tv(self):
+        s = await self.playing()
+        await s.follower.choose("pc", "iPhone")
+        self.assertIn("this PC picked on iPhone", "\n".join(base.RECENT))
+
+
+class Closing(FromStremio):
+    """Closing Stremio closes everything. A link that drops, and minimizing, don't."""
+
+    async def linked(self, processes):
+        s = await self.playing()
+        s.follower.opened = True
+        s.patch(stremio, "running", lambda: processes)
+        s.patch(stremio, "updating", lambda: self.updating)
+        return s
+
+    updating = False
+
+    async def test_stremio_closes(self):
+        s = await self.linked([])
+        s.follower.on = False
+        await s.follower.look()
+        await until(lambda: s.vlc.url is None)
+        self.assertFalse(s.manager.finished())  # it may be back in a moment
+        s.follower.away -= 6
+        self.assertTrue(s.manager.finished())
+
+    async def test_only_the_link_drops(self):
+        s = await self.linked(["stremio"])
+        s.follower.on, s.follower.dropped = False, time.monotonic()
+        await s.follower.look()
+        self.assertFalse(s.follower.away)
+        self.assertFalse(s.manager.finished())
+        self.assertTrue(s.vlc.playing)
+
+    async def test_stremio_updates_itself(self):
+        s = await self.linked([])
+        self.updating = True
+        await s.stremio("window", open=False)
+        s.follower.hidden -= 60
+        s.follower.on = False
+        for _ in range(3):
+            await s.follower.look()
+            self.assertFalse(s.manager.finished())
+            s.follower.away -= 60
+        self.updating = False
+        self.assertTrue(s.manager.finished())  # it didn't come back
+
+    async def test_the_window_hides_next_to_the_clock(self):
+        s = await self.linked(["stremio"])
+        await s.stremio("window", open=False)
+        self.assertFalse(s.manager.finished())
+        s.follower.hidden -= 3
+        self.assertTrue(s.manager.finished())
+        await s.stremio("window", open=True)
+        self.assertFalse(s.manager.finished())
+
+    async def test_restarting_it_ourselves(self):
+        s = await self.linked([])
+        s.follower.on = False
+        with mock.patch.object(stremio, "installed", lambda: "x"), mock.patch.object(stremio, "restart", lambda exe, port: None):
+            await s.follower.launch()
+        await s.follower.look()
+        self.assertFalse(s.follower.away)
+        self.assertFalse(s.manager.finished())
+
+    async def test_not_during_an_update(self):
+        s = await self.linked([])
+        s.follower.away = time.monotonic() - 60
+        s.manager.updates.progress = 0.5
+        self.assertFalse(s.manager.finished())
+
+
+class OurWindow(OnStage):
+    """When it opens by itself, and what a second start does."""
+
+    async def test_reasons(self):
+        s = await self.set()
+        f = s.follower
+        f.on, f.state = True, "on"
+        self.assertEqual(s.manager.needs_window(), "")
+        s.manager.updates.newer = {"version": "99.0.0", "notes": ""}
+        self.assertEqual(s.manager.needs_window(), "update")
+        s.manager.began -= 60  # later, a film may play on the PC
+        self.assertEqual(s.manager.needs_window(), "")
+        for state in ("restart", "failed", "unsupported", "missing"):
+            f.on, f.state = False, state
+            self.assertEqual(s.manager.needs_window(), state)
+        s.manager.players.clear()
+        self.assertEqual(s.manager.needs_window(), "tvs")
+
+    async def test_stremio_is_not_there(self):
+        s = await self.set()
+        with mock.patch.object(stremio, "installed", lambda: None), mock.patch.object(stremio, "running", lambda: []):
+            await s.follower.begin()
+            await s.follower.look()
+        self.assertEqual((s.follower.state, s.message["do"]), ("missing", "stremio"))
+
+    async def test_opened_twice(self):
+        s = await self.set()
+        s.patch(s.manager.updates, "look", mock.AsyncMock())
+        with mock.patch.object(stremio, "running", lambda: ["stremio"]):
+            s.follower.on = True
+            self.assertEqual(await s.manage("again"), {"closing": False, "show": "stremio"})
+            s.follower.on = False
+            self.assertEqual(await s.manage("again"), {"closing": False, "show": "window"})
+        s.manager.closing = True
+        self.assertEqual(await s.manage("again"), {"closing": True, "show": ""})
+
+    async def test_the_window_shows_no_links(self):
+        s = await self.set()
+        self.assertNotIn("log", window.for_window(s.manager.status()))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,8 +13,10 @@ from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZerocon
 
 import base
 import phone
+import stremio
 import update
 from base import RECENT, describe, log
+from console import Console
 from controls import Controls
 from follow import Follower
 from player import Player
@@ -50,6 +52,9 @@ class Manager:
         self.players = [Player(session, tv) for tv in base.CONFIG["tvs"]]
         self.stremio = "off"
         self.windows, self.seen_window = 0, False
+        self.open_window = lambda: None  # main puts the real one here
+        self.began, self.closing = time.monotonic(), False
+        self.console = Console()
         self.found = {}  # identifier -> device, from the last search
         self.pairing = None  # (device, handler, session) while waiting for the code
         self.follower = Follower(self)
@@ -111,6 +116,53 @@ class Manager:
             facts.trouble, facts.detail, facts.other = player.trouble, player.detail, player.vlc.has_video and not player.vlc.ours
         return message(facts, phone)
 
+    async def fix(self, what):
+        """The button of the message, unless there is another message by now."""
+        if what != self.message()["do"]:
+            return
+        if what == "play":
+            await self.controls.do("play")
+        elif what in ("retry", "close_other"):
+            await getattr(self, what)()
+        elif what == "stremio":
+            await self.follower.launch()
+        else:
+            self.open_window()
+
+    async def again(self):
+        """The app was opened a second time. Says what should come to the front."""
+        if self.closing:
+            return {"closing": True, "show": ""}  # it waits, and starts by itself
+        asyncio.create_task(self.updates.look())
+        if not await asyncio.to_thread(stremio.running):
+            await self.follower.launch()
+            return {"closing": False, "show": ""}
+        return {"closing": False, "show": "stremio" if self.follower.on else "window"}
+
+    def needs_window(self):
+        """Why our own window has to open by itself, or nothing."""
+        f = self.follower
+        if not self.players:
+            return "tvs"
+        if f.state in ("restart", "failed", "unsupported", "missing", "closed"):
+            return f.state
+        if f.on and not f.panel:
+            return "panel"
+        # Later someone may be watching on the PC, and then the switch in Stremio only gets a dot.
+        if self.updates.waiting() and not self.is_playing() and time.monotonic() - self.began < 20:
+            return "update"
+        return ""
+
+    def finished(self):
+        """Whether Stremio was closed. Then everything closes."""
+        return self.updates.progress is None and self.follower.is_closed()
+
+    async def show_console(self, on):
+        """Switch the console on or off, also for the next time."""
+        base.CONFIG["console"] = bool(on)
+        base.save_config()
+        self.console.start() if on else self.console.stop()
+
     async def retry(self):
         """Try to reach the Apple TV again, and go on with the video if there was one."""
         if self.follower.session:
@@ -123,6 +175,14 @@ class Manager:
         for p in self.players:
             if p.vlc.has_video and not p.vlc.ours:
                 await p.halt()
+
+    def panel(self):
+        """What our controls in Stremio's page show. Nothing private may be in here."""
+        f, message = self.follower, self.message()
+        info = f.info if f.session else None
+        return {"tvs": [{"id": p.tv["id"], "name": p.name} for p in self.players], "target": f.target, "message": message,
+                "video": None if info is None else {k: info.get(k) for k in ("name", "season", "episode", "episodeTitle", "background")},
+                "again": bool(f.session and f.session.stage in ("loading", "playing")), "update": self.updates.waiting()}
 
     def status(self):
         """Everything the window draws. Phones get a part of it, through Phones.status."""
@@ -149,6 +209,10 @@ class Manager:
             **self.updates.status(),
             "phones": [{"id": p["id"], "name": p["name"]} for p in self.phones.paired],
             "log": list(RECENT),
+            "logged": base.logged,
+            "panel": follower.panel,
+            "console": bool(base.CONFIG.get("console")),
+            "closing": self.closing,
         }
 
     async def scan(self):
@@ -258,6 +322,7 @@ class Manager:
 
     async def release(self, home=True):
         """The app closes, or restarts for an update. Then VLC stays open."""
+        self.closing = home
         await self.follower.release()
         await self.leave_tvs(home)
 

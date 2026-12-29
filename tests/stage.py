@@ -41,6 +41,7 @@ class Stage:
         self.said = {}  # what the app last told Stremio's page
         self.ended = 0  # how often it said that the video ended
         self.subs, self.number, self.on_page = None, 0, None
+        self.panel, self.placed = None, True  # what our controls in its page show, and whether they can be there
         self.moves = lambda: False  # what Stremio does with its video on the PC when a TV is picked
         self.refuses, self.refused, self.asked = 99, [], []  # what the servers that are strict have seen
 
@@ -159,7 +160,12 @@ class Stage:
     # -- Stremio's page ------------------------------------------------------
     def link_stremio(self):
         async def js(code, wait=False, timeout=10):
-            if ".state(" in code:
+            if "__panel.show(" in code:
+                if isinstance(self.placed, Exception):
+                    raise self.placed
+                self.panel = json.loads(code[code.index(".show(") + 6:code.rindex(") : false")])
+                return self.placed
+            elif ".state(" in code:
                 said = json.loads(re.sub(r"(?<=[{ ])(\w+):", r'"\1":', code[code.index(".state(") + 7:-1]))
                 self.ended += bool(said.get("ended"))
                 self.said = said
@@ -170,7 +176,7 @@ class Stage:
             elif ".info()" in code:
                 return json.dumps({"id": self.number, "chosen": True, "settled": self.subs is None, "subs": self.subs, "name": "A film"})
         self.follower.page.js, self.follower.on, self.follower.state = js, True, "on"
-        self.jobs += [asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop())]
+        self.jobs += [asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop()), asyncio.create_task(self.follower.panel_loop())]
 
     async def stremio(self, type, **more):
         await self.follower.hear({"type": type, **more})

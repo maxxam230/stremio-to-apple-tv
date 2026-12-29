@@ -16,7 +16,7 @@ A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio o
 
 ## The code in short
 
-One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's page and stands in for its PC player. `Follower` (`follow.py`) turns what Stremio wants into calls on `Player` (`player.py`, one per Apple TV). That opens VLC and presses buttons through `appletv.py`, and talks to VLC's websocket through `vlc.py`. VLC then fetches the video from this PC (`share.py`, `media.py`). `Manager` owns all of these and builds the status that the window and phones draw.
+One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's page and stands in for its PC player. `panel.js` runs there too, and draws the TV switch and the screen in the player. `Follower` (`follow.py`) turns what Stremio wants into calls on `Player` (`player.py`, one per Apple TV). That opens VLC and presses buttons through `appletv.py`, and talks to VLC's websocket through `vlc.py`. VLC then fetches the video from this PC (`share.py`, `media.py`). `Manager` owns all of these and builds the status that the window and phones draw.
 
 - Every command, wherever it comes from, goes through `Controls.do`. Every message comes from `situation.message`.
 - `Player.state()` is worked out, never set. Only `Vlc.turn` changes `Vlc.phase`.
@@ -28,7 +28,7 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 2. **No duplicate methods.** Before writing one, search for one that does it. Shared behaviour lives in one place: one way to pause, one to skip, one to close a video, one place that decides which message is shown. If two methods look alike, merge them in the same change.
 3. **VLC opens when someone picks a TV. It closes when the app closes, or when someone picks "This PC" again. In between it never closes.** Every start of the app begins on "This PC", and nothing on a TV is touched before someone picks it. Only a person changes which TV is picked. Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
 4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
-5. The app never starts by itself and never runs in the background. Closing its window stops it.
+5. The app never starts by itself and never runs in the background. It opens Stremio, and closing Stremio closes everything: the video, VLC and the app. Minimizing, a dropped link and an update of Stremio don't.
 6. Safe, and only on the home network. Never make anything reachable from outside, and never open the controls to a device that isn't paired.
 7. Speed matters: starting, switching and 30-second skips.
 8. Audio and subtitles from add-ons must keep working. No "skip intro" button.
@@ -70,7 +70,7 @@ py -3.12 -m venv .venv
 
 `tests/run.py` runs all tests side by side, in about a minute. While working, give it a part of a name: `tests\run.py test_situation`, or `tests\run.py FromStremio.test_next_episode`. There is no linter.
 
-The automatic tests don't cover `page.py`, and only try `bridge.js` outside Stremio. After a change in either, also run `tests\real_stremio.py`. It opens the real Stremio on this PC and closes it again, so Stremio has to be closed first.
+The automatic tests hardly cover `page.py`, and only try `bridge.js` and `panel.js` outside Stremio. After a change in one of them, also run `tests\real_stremio.py`. It opens the real Stremio on this PC and closes it again, so Stremio has to be closed first.
 
 `tests/measure.py` plays, skips and switches on `tests/fake_vlc.py`, the stand-in for VLC, and shows how long each step takes. The owner starts the app with `app\main.py`; an agent does not (rule 11).
 
@@ -108,6 +108,7 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Send Stremio one length per video. When it changes by a second, or is empty for a moment, Stremio takes it for live television and switches its bar off.
 - aiohttp rewrites links (`%28` becomes `(`) and calls itself Python. Servers can refuse that with a 403. Ask for the links of add-ons with `media.fetch`, and make sessions with `media.new_session`.
 - Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. A change there can only be checked in the real Stremio, so keep those small and tell the owner that it is unchecked.
+- Stremio has rules for every `div`, such as `overflow: hidden`. They also hold for the outer element of our layers and win from `:host`, so its place is written in `style` (`layer` in `panel.js`).
 - PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.
 
 More of these, with what was tried and rejected, are at the end of [docs/plan-1.2.0.md](docs/plan-1.2.0.md).

@@ -3,157 +3,107 @@
   <head>
     <meta charset="utf-8">
     <title>Stremio to Apple TV</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="/icon.png">
-    <link rel="apple-touch-icon" href="/phone/icon.png">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="Stremio TV">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="theme-color" content="#110d1b">
+    <meta name="theme-color" content="#0c0b11">
     <meta name="referrer" content="no-referrer">
+    <link rel="stylesheet" href="shared.css">
     <link rel="stylesheet" href="window.css">
   </head>
   <body>
-    <div class="app">
-      <div class="art" id="art">
-        <div id="scene"></div>
-        <img id="picture" alt="" hidden>
-      </div>
-      <div class="top">
-        <div class="tvs" id="tvs"></div>
-        <button class="gear" id="full" aria-label="Full screen" title="Full screen (F)" style="margin-left: auto"></button>
-        <button class="gear" id="gear" aria-label="Settings" title="Settings"></button>
-      </div>
+    <main>
+      <h1>Apple TV settings</h1>
 
-      <div class="ready" id="ready">
-        <h1 id="big">Starting…</h1>
-        <p id="more"></p>
+      <section class="now" id="now" role="status">
+        <div>
+          <strong id="big">Starting…</strong>
+          <span id="more"></span>
+        </div>
         <button class="b main" id="main" hidden></button>
-      </div>
+      </section>
 
-      <div id="playing" hidden style="display: contents">
-        <div class="what">
-          <p class="live" role="status"><i id="busy" hidden></i><span id="live"></span></p>
-          <h1 id="title"></h1>
-          <p class="ep" id="episode"></p>
+      <section class="now" id="cast" hidden>
+        <div>
+          <strong id="castTitle"></strong>
+          <span>From Stremio’s cast button</span>
         </div>
-        <div class="bar">
-          <input id="bar" type="range" min="0" max="1" step="1000" value="0" aria-label="Position">
-          <div class="track">
-            <i id="loaded"></i><em id="done"></em><span class="knob" id="knob"></span><span class="tip" id="tip" hidden></span>
-          </div>
-          <div class="times"><span id="time">0:00</span><span id="left"></span></div>
-        </div>
-        <div class="keys">
-          <button class="side" id="stop" aria-label="Stop" title="Stop"></button>
-          <button class="jump" id="back" aria-label="Back 30 seconds" title="Back 30 seconds"></button>
-          <button class="play" id="toggle" aria-label="Pause"></button>
-          <button class="jump" id="fwd" aria-label="Forward 30 seconds" title="Forward 30 seconds"></button>
-          <button class="side" id="skip" aria-label="Next episode" title="Next episode"></button>
-        </div>
-        <div class="problem" id="problem" role="alert" hidden>
-          <span id="problemText"></span><button class="b" id="problemDo" hidden></button>
-        </div>
-        <div class="pick">
-          <button id="subs">
-            <span class="ic"></span>
-            <div><span>Subtitles</span><strong id="subName"></strong></div></button>
-          <button id="audio">
-            <span class="ic"></span>
-            <div><span>Audio</span><strong id="audioName"></strong></div>
-          </button>
-        </div>
-        <button class="next" id="next">
-          <div class="th" id="thumb"></div>
-          <div><span>Next episode</span><strong id="nextName"></strong></div>
-          <div class="go"></div>
-        </button>
-      </div>
-      <div id="shade" class="shade" hidden></div>
+        <button class="b" id="toggle">Pause</button>
+        <button class="b" id="stop">Stop</button>
+      </section>
 
-      <div class="sheet" id="choose" role="dialog" aria-modal="true" aria-labelledby="chooseTitle" hidden>
-        <div class="hd">
-          <h2 id="chooseTitle"></h2>
-          <button class="gear close" aria-label="Close" style="background: none"></button>
-        </div>
-        <div id="options"></div>
-        <div class="sync" id="sync">
-          <strong>Timing</strong>
-          <div>
-            <button id="earlier" aria-label="Subtitles earlier">−</button>
-            <b id="delay">0.0 s</b>
-            <button id="later" aria-label="Subtitles later">+</button>
-          </div>
-        </div>
-      </div>
+      <section id="where" hidden>
+        <h2>Play on</h2>
+        <div class="tvs" id="tvs"></div>
+      </section>
 
-      <div class="sheet" id="update" role="dialog" aria-modal="true" aria-labelledby="updateTitle" hidden>
-        <h2 id="updateTitle">An update is ready</h2>
-        <p style="margin-top: 6px">Do you want to download it?</p>
-        <p id="updateNotes" style="margin-top: 12px; white-space: pre-line; max-height: 180px; overflow: auto"></p>
-        <p id="updateError" role="alert" style="margin-top: 12px; color: var(--hot)"></p>
-        <div class="row" id="updateButtons" style="margin-top: 16px">
-          <button class="b" id="updateIgnore">Ignore this update</button><span style="flex: 1"></span>
-          <button class="b" id="updateNo">No</button>
-          <button class="b main" id="updateYes">Yes</button>
-        </div>
+      <div class="tabs" role="tablist" id="tabs">
+        <button role="tab" id="tab-tvs">Apple TVs</button>
+        <button role="tab" id="tab-phones">Phones</button>
+        <button role="tab" id="tab-updates">Updates<i class="dot" id="dot" hidden></i></button>
+        <button role="tab" id="tab-help">Help</button>
       </div>
-      <div class="sheet" id="qr" role="dialog" aria-modal="true" aria-labelledby="qrTitle" hidden>
-        <div class="hd">
-          <h2 id="qrTitle">Connect a phone</h2>
-          <button class="gear close" aria-label="Close" style="background: none"></button>
-        </div>
-        <p id="qrText"></p>
-        <div class="qr" id="qrCode"></div>
+      <div role="tabpanel" id="page-tvs">
+        <div id="list"></div>
+        <p id="message" role="status"></p>
+        <button class="b wide" id="scan">Find Apple TVs</button>
       </div>
-      <div class="sheet" id="settings" role="dialog" aria-modal="true" aria-labelledby="setTitle" hidden>
-        <div class="hd">
-          <h2 id="setTitle">Settings</h2>
-          <button class="gear close" aria-label="Close" style="background: none"></button>
+      <div role="tabpanel" id="page-phones" hidden>
+        <p>Use an iPhone or Android phone as the remote. Everyone can connect their own.</p>
+        <div id="phones"></div>
+        <button class="b wide" id="invite">Connect a phone</button>
+        <p class="error" id="inviteError" role="alert"></p>
+      </div>
+      <div role="tabpanel" id="page-updates" hidden>
+        <div class="tv">
+          <div><strong id="version"></strong><span id="looked" role="status"></span></div>
+          <button class="b main" id="updateOpen" hidden>Update</button>
         </div>
-        <div class="tabs" role="tablist" id="tabs">
-          <button role="tab" id="tab-tvs">Apple TVs</button>
-          <button role="tab" id="tab-phones">Phones</button>
-          <button role="tab" id="tab-updates">Updates<i class="dot" id="dot2" hidden></i></button>
-          <button role="tab" id="tab-help">Help</button>
+        <div id="news" hidden>
+          <h3 id="newsTitle"></h3>
+          <p id="newsText" class="notes"></p>
         </div>
-        <div role="tabpanel" id="page-tvs">
-          <div id="list"></div>
-          <p id="message" role="status"></p>
-          <button class="b wide" id="scan">Find Apple TVs</button>
+        <button class="b wide" id="look">Check for updates</button>
+      </div>
+      <div role="tabpanel" id="page-help" hidden>
+        <div class="tv">
+          <div><strong>Sound but no picture?</strong><span>Closes the video and opens it at the same spot.</span></div>
+          <button class="b" id="reload">Start again</button>
         </div>
-        <div role="tabpanel" id="page-phones" hidden>
-          <p>Use an iPhone or Android phone as the remote. Everyone can connect their own.</p>
-          <div id="phones"></div>
-          <button class="b wide" id="invite">Connect a phone</button>
+        <div class="tv">
+          <div><strong>Something else wrong?</strong><span>Copy this text and send it along. Links are left out.</span></div>
+          <button class="b" id="copy">Copy text</button>
         </div>
-        <div role="tabpanel" id="page-updates" hidden>
-          <div class="tv">
-            <div><strong id="version"></strong><span id="looked" role="status"></span></div>
-            <button class="b main" id="updateOpen" hidden>Update</button>
-          </div>
-          <div id="news" hidden>
-            <h3 id="newsTitle"></h3>
-            <p id="newsText" class="notes"></p>
-          </div>
-          <button class="b wide" id="look">Check for updates</button>
+        <pre id="log"></pre>
+        <div class="tv">
+          <div><strong id="consoleName">Console</strong><span>A window that follows this text, also the next time.</span></div>
+          <button class="switch" id="console" role="switch" aria-labelledby="consoleName" aria-checked="false"><i></i></button>
         </div>
-        <div role="tabpanel" id="page-help" hidden>
-          <div class="tv">
-            <div><strong>Sound but no picture?</strong><span>Closes the video and opens it at the same spot.</span></div>
-            <button class="b" id="reload">Start again</button>
-          </div>
-          <div class="tv">
-            <div><strong>Something else wrong?</strong><span>Copy this text and send it along. Links are left out.</span></div>
-            <button class="b" id="copy">Copy text</button>
-          </div>
-          <pre id="log"></pre>
-          <p>Closing this window stops the app.</p>
-        </div>
+        <p>Closing Stremio closes this app too.</p>
+      </div>
+    </main>
+
+    <div id="shade" class="shade" hidden></div>
+    <div class="sheet" id="update" role="dialog" aria-modal="true" aria-labelledby="updateTitle" hidden>
+      <h2 id="updateTitle">An update is ready</h2>
+      <p>Do you want to download it?</p>
+      <p id="updateNotes" class="notes"></p>
+      <p class="error" id="updateError" role="alert"></p>
+      <div class="row">
+        <button class="b" id="updateIgnore">Ignore this update</button><span></span>
+        <button class="b" id="updateNo">No</button>
+        <button class="b main" id="updateYes">Yes</button>
       </div>
     </div>
+    <div class="sheet" id="qr" role="dialog" aria-modal="true" aria-labelledby="qrTitle" hidden>
+      <div class="hd">
+        <h2 id="qrTitle">Connect a phone</h2>
+        <button class="gear close" aria-label="Close"></button>
+      </div>
+      <p id="qrText"></p>
+      <div class="qr" id="qrCode"></div>
+    </div>
     <script src="icons.js"></script>
+    <script src="shared.js"></script>
     <script src="window.js"></script>
   </body>
 </html>

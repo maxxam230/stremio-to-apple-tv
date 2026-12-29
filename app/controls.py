@@ -61,9 +61,9 @@ class Controls:
         target = follower if follower.session and follower.player is player else player
         if command == "toggle":
             command = "pause" if player.state() == "playing" else "play"
+        if command in CLASHES:  # when VLC closes, this shows what came before
+            log(f"{player.name}: {command} from {who or WHO[source]}")
         if command in ("play", "pause", "reload"):
-            if command == "pause":
-                log(f"{player.name}: paused from {who or WHO[source]}")
             await getattr(target, command)()
             if source == "laptop" and command != "reload":  # the TV remote can't undo it right away
                 player.insist(command, lambda: time.monotonic() - self.laptop < IN_CONTROL or command == "play" and player.settling())

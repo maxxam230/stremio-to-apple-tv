@@ -5,9 +5,13 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | I want to change… | File and method | Test | Watch out |
 | --- | --- | --- | --- |
 | A message, or the button under it | `situation.py`: `message`. The facts for it come from `Manager.message`. | `test_situation.py` | The first situation that applies wins, so the order counts. A phone only gets the button for `play`. |
-| A button in the window | `window.html` (the button), `window.css`, `window.js` (what it does), and `window.py`: `routes`, `manage` when it isn't about the video | `test_app.py`: `Window`, `Phone` | The phone shows the same page. What a phone may do is in `phone.py`: `CONTROLS`. |
+| A button inside Stremio | `panel.js`. What it may send: `SAYS` and `Follower.pressed`. What it shows: `Manager.panel`. | `test_panel.py`, `test_inside_stremio.py`, and by hand `real_stremio.py` | Only add layers of our own. Put their place in `style`, because Stremio's rules for a `div` win from `:host`. |
+| A button in the window | `window.html`, `window.css`, `window.js`, and `window.py`: `routes`, `manage` when it isn't about the video | `test_app.py` | |
+| A button on the phone | `phone.html`, `phone.css`, `phone.js` | `test_app.py`: `Window`, `Phone` | What a phone may do is in `phone.py`: `CONTROLS`. |
+| When our window opens by itself | `Manager.needs_window` | `test_inside_stremio.py`: `OurWindow` | |
+| When the app stops | `Follower.is_closed`, `main.until_closed` | `test_inside_stremio.py`: `Closing` | Minimizing or a dropped link must not stop it. |
 | An icon | `icons.js`: `ICONS` | | `scene` in it is the drawn picture for films without one. |
-| A colour | `window.css`, at the top under `:root` | | The phone uses the same colours. `PAIR_PAGE` in `phone.py` has its own. |
+| A colour | `window.css` or `phone.css`, at the top under `:root`. Inside Stremio: `panel.js`, from Stremio's own variables. | | `PAIR_PAGE` in `phone.py` has its own. |
 | What a command does | `controls.py`: `Controls.do`, and then the same name in `Follower` and `Player` | `test_in_charge.py` | Both have it: `Follower` for a video from Stremio, `Player` for any other. |
 | Who wins when two people press something | `controls.py`: `CLASHES`, `IN_CONTROL`. `Player.insist` for the TV remote. | `test_in_charge.py`: `TheLaptopWins`, `Paused` | VLC also pauses by itself. That is not a person. |
 | Which TV is chosen | `follow.py`: `chosen`, `target`, `choose` | `test_starting.py`: `ThisPc` | Every start begins on this PC. |

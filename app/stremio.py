@@ -9,6 +9,8 @@ from pathlib import Path
 
 import psutil
 
+import desktop
+
 SERVER = "http://127.0.0.1:11470"  # Stremio's own server, which runs next to it
 APP_NAMES = ("stremio-shell-ng.exe", "stremio.exe")
 
@@ -17,6 +19,12 @@ def running():
     """Stremio's own processes, without its server."""
     # process_iter remembers the processes it saw before, which makes looking again cheap.
     return [p for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() in APP_NAMES]
+
+
+def updating():
+    """Whether Stremio's own installer is busy. It closes Stremio and opens it again."""
+    names = ((p.info["name"] or "").lower() for p in psutil.process_iter(["name"]))
+    return any(n.startswith("stremio") and "apple" not in n and ("setup" in n or "install" in n) for n in names)
 
 
 def installed():
@@ -49,13 +57,25 @@ def installed():
 
 
 def start(exe, port):
-    """Open Stremio with a debugging port that only this PC can reach. Through that port its page can be linked."""
+    """Open Stremio with a debugging port that only this PC can reach. Through that port its page can be linked. Without one,
+    this only wakes the Stremio that is already open."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI", "_MEI"))}
-    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={port}"
+    if port:
+        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={port}"
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.kernel32.SetDllDirectoryW(None)  # Stremio must not load this program's own files
     subprocess.Popen([str(exe)], env=env, cwd=str(Path(exe).parent), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def show():
+    """Bring the Stremio that is open to the front. Returns whether there was one."""
+    ours = {p.pid for p in running()}
+    if not ours:
+        return False
+    if not desktop.bring_to_front(lambda title, process: process in ours and title == "Stremio"):
+        start(installed(), None)  # it is hidden next to the clock, and a second start shows it
+    return True
 
 
 def restart(exe, port):

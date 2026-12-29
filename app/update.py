@@ -153,6 +153,10 @@ class Updates:
         return {"version": VERSION, "updating": self.progress,
                 "update": n and {"version": n["version"], "notes": n["notes"], "ignored": base.CONFIG.get("ignored_update") == n["version"]}}
 
+    def waiting(self):
+        """Whether there is a newer version that nobody said no to."""
+        return bool(self.newer) and base.CONFIG.get("ignored_update") != self.newer["version"]
+
     async def look(self):
         """Look now. Always gives an answer in words."""
         try:

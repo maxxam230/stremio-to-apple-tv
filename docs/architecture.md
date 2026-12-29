@@ -6,7 +6,7 @@ Update this in the same commit as the code. [where-to-change.md](where-to-change
 
 ```
 Stremio (WebView2 page)                         this app                               Apple TV
-  bridge.js  <-- debugging port, 127.0.0.1 -->  page.py -- follow.py
+  bridge.js, panel.js <-- debugging port, 127.0.0.1 -->  page.py -- follow.py
                                                    |  Follower: what Stremio wants
   window.html (Edge) <-- http, 127.0.0.1 -->    window.py -- manager.py
   phone browser <-- http, home network -->      phone.py  |
@@ -23,7 +23,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 ## What happens when something is played
 
 1. `Follower.launch` starts Stremio (`stremio.restart`) with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<random>`. The port is saved, so a Stremio that is still open can be found again.
-2. `Follower.run` finds the page through `/json/list` (`Page.find`), connects to it (`Page.follow`), and injects `bridge.js` (`Page.inject`). The bridge takes the place of `chrome.webview`.
+2. `Follower.run` finds the page through `/json/list` (`Page.find`), connects to it (`Page.follow`), and injects `bridge.js` and `panel.js` (`Page.inject`). The bridge takes the place of `chrome.webview`. When the page has them from another version of the app, it loads again.
 3. Stremio's web page sends `loadfile` for its PC player (mpv). The bridge keeps it from the PC and sends `{type: "load", url, start}` to the app. It answers Stremio with fake mpv events, so Stremio believes that its own player is running.
 4. `Follower.load` lets the TV get ready (`Player.make_ready`), asks Stremio's server for the audio tracks (`probe`), asks for the link (`warm`), and waits up to 3.2 s for Stremio to choose subtitles and audio.
 5. `Follower.show` calls `Player.open`, which runs `Player._show`: subtitles (`subtitles_for`), VLC and closing the old video (`next_room`), the audio track (`pick_track`), sending the link (`send_link` or `send_directly`), waiting until it plays (`wait_for_picture`), and moving to the start position (`arrive`).
@@ -34,17 +34,20 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 
 | File | What it is for | Main parts |
 | --- | --- | --- |
-| `main.py` | Starts and stops everything | `main`, `serve`, `open_window`, `show_window`, `choose_port`, `is_this_app` |
+| `main.py` | Starts and stops everything | `main`, `serve`, `until_closed`, `open_window`, `choose_port`, `open_again` |
+| `desktop.py` | The windows of programs on this PC | `bring_to_front` |
+| `console.py` | A console that follows the log, as a program of its own | `Console`, `follow` |
 | `base.py` | Settings, log, addresses | `CONFIG`, `save_config`, `log`, `without_links`, `networks`, `address_for` |
-| `manager.py` | Owns the Apple TVs, the follower, phones and updates; builds the status that the window draws | `Manager.status`, `message`, `warm_up`, `release`, `scan`, `pair`, `code` |
+| `manager.py` | Owns the Apple TVs, the follower, phones and updates; builds the status that the window draws | `Manager.status`, `panel`, `message`, `fix`, `needs_window`, `finished`, `warm_up`, `release`, `scan`, `pair`, `code` |
 | `server.py` | Puts all routes together, and decides who may use them | `make_app`, `guard`, `from_this_pc` |
 | `window.py` | The window: its files, what it hears and what its buttons do. The phones use parts of it. | `routes`, `pages`, `keep_telling`, `command`, `manage` |
 | `share.py` | Sends the TV the video and its subtitles | `routes` |
 | `controls.py` | The one way to give a command, wherever it comes from | `Controls`: `player`, `do` |
-| `stremio.py` | Stremio as a program | `running`, `installed`, `start`, `restart`, `SERVER` |
+| `stremio.py` | Stremio as a program | `running`, `updating`, `installed`, `start`, `restart`, `show`, `SERVER` |
 | `page.py` | The connection with Stremio's page | `Page`: `find`, `follow`, `inject`, `js` |
-| `follow.py` | Follows what Stremio plays | `Session`; `Follower`: `launch`, `run`, `set_up`, `tell`, `hear`, `load`, `show`, `choose` |
-| `bridge.js` | Runs inside Stremio's page | `begin`, `take`, `tv.state`, `tv.info`, `tv.pick`, `tv.next` |
+| `follow.py` | Follows what Stremio plays | `Session`; `Follower`: `begin`, `launch`, `run`, `look`, `is_closed`, `set_up`, `tell`, `panel_loop`, `hear`, `pressed`, `load`, `show`, `choose` |
+| `panel.js` | Our controls inside Stremio's page: the switch, and the screen in the player | `drawSwitch`, `drawScreen`, `place`, `show` |
+| `bridge.js` | Stands in for the PC player, inside Stremio's page | `begin`, `take`, `tv.state`, `tv.info`, `tv.pick`, `tv.next` |
 | `player.py` | One Apple TV as a player | `Player`: `open`, `_show`, `prepare`, `close_video`, `state` |
 | `links.py` | What VLC gets from this PC | `Video`; `Links`: `link`, `subtitles`, `pick_track`; `converted_link` |
 | `vlc.py` | VLC's websocket | `Vlc`: `turn`, `connect`, `receive`, `watch`, `clear`, `seek`, `gather` |
@@ -55,8 +58,9 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `keys.py` | Windows hotkeys while Stremio is in front during a cast (backup route only) | `StremioKeys` |
 | `phone.py` | Phone remote: pairing, checks, a status without links | `Phones` |
 | `update.py` | Looks for, checks and installs a new version | `Updates`, `check`, `read_release`, `download`, `swap`, `restart` |
-| `window.html`, `window.css` | The window and the phone page, and how they look | |
-| `window.js` | What that page does, in plain JavaScript | `draw`, `settings`, `update`, `open`, `control` |
+| `window.html`, `.css`, `.js` | The window: Apple TVs, phones, updates and help | `draw`, `update`, `drawList` |
+| `phone.html`, `.css`, `.js` | The page of a phone: what plays, and all buttons for it | `draw`, `options`, `control` |
+| `shared.css`, `shared.js` | What those two share. The colours are in their own files. | `drawTvs`, `openSheet`, `connect` |
 | `icons.js` | The icons and the drawn picture | `ICONS`, `scene` |
 | `version.py` | `VERSION` and `REPO` | |
 
@@ -103,7 +107,7 @@ Every start begins on this PC (`Follower.chosen`, which isn't saved), and nothin
 
 **Several Apple TVs.** `Follower.target` is the chosen one, or `"pc"`. Only `Follower.choose` changes it, for a person. It moves a playing video, at the same spot. With "This PC", Stremio goes on first, and then the TV closes its video and VLC. When a video is wanted there again in the meantime, VLC stays open. When only the link with Stremio drops, the page waits 15 seconds before it goes on by itself on the PC (`gone` in `bridge.js`), and after the link is back `Follower.linked` picks up a next episode that began without it.
 
-**The bar.** In the window, `#bar` is an invisible slider under the drawn line (`.track`), which lets the mouse through. Stremio only hears one length per video (`tv.length` in `bridge.js`), also when the video goes to the PC and back: it takes a changing length for live television.
+**The bar.** On a phone, `#bar` is an invisible slider under the drawn line (`.track`), which lets the mouse through. Stremio only hears one length per video (`tv.length` in `bridge.js`), also when the video goes to the PC and back: it takes a changing length for live television.
 
 **Volume.** Only from Stremio: its slider, and the up and down keys during a cast. `Player.volume` presses the buttons of the remote.
 
@@ -111,17 +115,23 @@ Every start begins on this PC (`Follower.chosen`, which isn't saved), and nothin
 
 **Updates.** `update.Updates` looks at the start, sooner again after a failure, and every hour, and `look` always answers in words. `update.check` reads the latest published GitHub release. The download has to match the size and SHA-256 that GitHub lists, and may only come from GitHub. `swap` renames the running .exe to "(previous)".
 
-**The window.** Edge in app mode. It keeps `/window` open (server-sent events). When that has been closed for 4 seconds, the app stops, through `Follower.release`.
+**Controls inside Stremio.** `Manager.panel` says what they show, `Follower.panel_loop` sends it when it changes, and `panel.js` draws it in two layers with styles of their own. The switch is placed left of the last buttons of Stremio's bar, measured every 150 ms. The screen in the player sits between the video layer and Stremio's bars. A button only sends one of the words in `SAYS`. If there is no place for them, `Follower.panel` is false: our window opens, and has the switch.
+
+**The window.** Edge in app mode. It keeps `/window` open (server-sent events). It opens by itself for the reasons in `Manager.needs_window`, once for each, and otherwise from the menu of the switch.
+
+**Opening and closing.** `Follower.begin` opens Stremio first. `main.until_closed` then waits for `Follower.is_closed`: Stremio's program is gone for 3 seconds, or its window hides next to the clock for 2 (`win-visibility-changed`, which minimizing doesn't send). While Stremio's own installer runs (`stremio.updating`), the app waits. A second start asks the first one what to show (`Manager.again`), and waits when that one is just closing. When the app stops, our window hears `closing` and closes too.
+
+**The console.** `Console` starts this program again with `--console`, which reads `/status` and prints what is new. Switched on under Help (`console` in the settings) or with `--debug`.
 
 **The cast menu.** When Stremio can't be followed, the app still poses as a DLNA TV that only this PC sees. `Player.casting` takes the original link out of the converted one.
 
 ## The tests
 
-`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `test_checks.py` has what comes in: who asks, values and texts. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `test_checks.py` has what comes in: who asks, values and texts. `test_inside_stremio.py` has our controls in Stremio's page and closing together, and `test_panel.py` draws them in a hidden Edge. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
 
 ## The settings file
 
-`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures, sent), `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window` and `ignored_update`. The pairing keys in it are secret.
+`%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures, sent), `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window`, `console` and `ignored_update`. The pairing keys in it are secret.
 
 ## Environment variables for testing
 

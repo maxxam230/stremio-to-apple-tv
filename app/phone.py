@@ -1,4 +1,4 @@
-"""The remote on a phone: the app's own page, for phones on the home network that were paired with a QR code.
+"""The remote on a phone: a page for phones on the home network that were paired with a QR code.
 
 The QR code holds a code that works once, for ten minutes. The phone trades it for its own key, which stays in the
 address of its page, so that a shortcut on the home screen keeps working. This PC only stores a fingerprint of the key.
@@ -129,7 +129,7 @@ class Phones:
     def routes(self):
         return [web.get("/phone/ping", self.ping), web.get("/phone/icon.png", self.icon), web.get("/icon.png", self.icon),
                 web.get("/phone/pair/{code}", self.pair_page), web.post("/phone/pair/{code}", self.pair),
-                *window.pages("/phone/{key}/"), web.get("/phone/{key}/window", self.tell), web.post("/phone/{key}/controls/do", self.do),
+                *window.pages("/phone/{key}/", "phone"), web.get("/phone/{key}/window", self.tell), web.post("/phone/{key}/controls/do", self.do),
                 web.post("/phone/{key}/target", self.target), web.get("/phone/{key}/picture/{name}", self.show_picture)]
 
     async def ping(self, _request):
@@ -189,14 +189,14 @@ class Phones:
         return await window.keep_telling(await window.begin(request), lambda: self.status(self.manager.status()) if self.phone_of(key) else None, 0.2)
 
     async def do(self, request):
-        return await window.command(self.manager, self.command(await window.asked(request)), "phone")
+        return await window.command(self.manager, self.command(await window.asked(request)), "phone", self.phone_of(request.match_info["key"])["name"])
 
     async def target(self, request):
         """A phone picks another TV, or the PC."""
         id = (await window.asked(request)).get("id")
         if id != "pc" and self.manager.player(id) is None:
             raise web.HTTPForbidden()
-        await self.manager.follower.choose(id)
+        await self.manager.follower.choose(id, self.phone_of(request.match_info["key"])["name"])
         return web.json_response({})
 
     def status(self, full):

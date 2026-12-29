@@ -77,6 +77,15 @@ async def main():
         opened = s.vlc.count("open")
         await f.choose("tv")
         await step("picking the TV during a video", lambda: s.vlc.count("open") == opened + 1 and s.vlc.playing)
+        switch, screen = "document.getElementById('appletv-switch')", "document.getElementById('appletv-screen')"
+        good = await f.page.js(f"{switch}.shadowRoot.querySelector('.switch').textContent") == s.player.name and good
+        print("  ok      the switch says which TV" if good else "  FAILED  the switch")
+        for page in ("/discover", "/library", "/addons", "/settings", "/"):
+            await f.page.js(f"location.hash = '#{page}'")
+            await asyncio.sleep(0.7)
+            seen = await f.page.js(f"{switch}.shadowRoot.querySelector('.switch').getBoundingClientRect().width > 30 && !{screen}")
+            good = good and bool(seen)
+            print(f"  {'ok    ' if seen else 'FAILED'}  the switch on {page}")
         await send("mpv-command", "stop")
         await step("stop, and VLC stays open", lambda: s.vlc.url is None and s.vlc.open and s.now["state"] == "stopped")
         print(f"  VLC quit: {s.vlc.count('crash')}, sound without a picture: {s.vlc.count('no picture')}")

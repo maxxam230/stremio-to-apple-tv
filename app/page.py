@@ -4,6 +4,7 @@ Stremio for Windows is a web page in a window (WebView2). Started with a debuggi
 PC can reach, the page can be given bridge.js, which takes the place of the PC's own video player.
 """
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -84,18 +85,23 @@ class Page:
                 self.ws = None
 
     async def inject(self):
-        """Put bridge.js in the page. Returns whether that works with this version of Stremio."""
-        script = base.resource("bridge.js").read_text("utf-8")
+        """Put bridge.js and our controls in the page. Returns whether that works with this version of Stremio."""
+        bridge, icons, panel = (base.resource(name).read_text("utf-8") for name in ("bridge.js", "icons.js", "panel.js"))
+        mark = hashlib.sha256((bridge + icons + panel).encode()).hexdigest()[:12]
+        # Each on its own, so that an error in our controls can't stop the video
+        scripts = [bridge, f"(() => {{ {icons}\n{panel} }})()", f"if (window.__tv) window.__tv.version = '{mark}'"]
         await self.ask("Runtime.enable")
         await self.ask("Page.enable")
         await self.ask("Runtime.addBinding", name="tvSend")
-        await self.ask("Page.addScriptToEvaluateOnNewDocument", source=script)
-        if await self.js("window.__tv ? !!window.__tv.works : null") is None:
+        for script in scripts:
+            await self.ask("Page.addScriptToEvaluateOnNewDocument", source=script)
+        if await self.js("window.__tv ? window.__tv.version : null") != mark:  # or those of another version of this app
             await self.ask("Page.reload")  # so that the bridge is there before Stremio looks for its player
-        for _ in range(40):
-            await asyncio.sleep(0.5)
+        works = False
+        for _ in range(200):
+            await asyncio.sleep(0.1)
             try:
-                works = await self.js("window.__tv && document.readyState !== 'loading' ? !!window.__tv.works : null")
+                works = await self.js(f"window.__tv && window.__tv.version === '{mark}' && document.readyState !== 'loading' ? !!window.__tv.works : null")
             except (RuntimeError, asyncio.TimeoutError):
                 continue
             if works is not None:

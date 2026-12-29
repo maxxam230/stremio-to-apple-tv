@@ -44,7 +44,8 @@ class SlowToClose(OnStage):
         await until(opened, 22)
         await s.plays(62_000)
         self.assertEqual((s.vlc.count("button"), s.vlc.screen), (1, True))
-        self.assertEqual("Closing the last video…" in titles, takes > 2.5)
+        if takes != 2:  # the message comes after exactly 2 seconds, so then both are right
+            self.assertEqual("Closing the last video…" in titles, takes > 2)
         return s
 
     async def test_the_next_episode(self):

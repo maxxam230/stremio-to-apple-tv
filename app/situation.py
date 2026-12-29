@@ -26,6 +26,7 @@ class Facts:
 STREMIO = {
     "closed": ("Stremio is not running", "Open it, play something, and pick your TV.", "Open Stremio", "stremio", "Stremio is not running on the PC"),
     "restart": ("Stremio has to restart once", "It was opened before this app. After that, you can pick your TV.", "Restart Stremio", "stremio", "Stremio has to restart on the PC"),
+    "missing": ("Stremio isn’t on this PC", "Install it from stremio.com, and try again.", "Try again", "stremio", "Stremio isn’t on the PC"),
     "starting": ("Opening Stremio…", "This can take a few seconds.", "", "", "Opening Stremio…"),
     "failed": ("That didn’t work", "Stremio opened, but the app can’t find its page.", "Try again", "stremio", "Stremio is not linked on the PC"),
     "unsupported": ("This Stremio can’t be linked", "Update Stremio, or use its cast button.", "Try again", "stremio", "Stremio is not linked on the PC"),
@@ -79,7 +80,7 @@ def message(f, phone=False):
     if f.why:
         return show("The video ended" if f.why == "ended" else "Stopped")
     if not f.name:
-        return show("Stremio plays on this PC", "Pick a TV at the top to change that.")
+        return show("Stremio plays on this PC", "Pick a TV at the top of Stremio to change that.")
     if not f.vlc_open:
         return show("Ready", "Play something in Stremio. " + ("VLC opens again by itself." if f.paired else f"Open VLC on {f.name} yourself first."))
     return show("Ready", "Play something in Stremio.")

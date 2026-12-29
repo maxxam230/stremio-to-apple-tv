@@ -120,7 +120,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
         s.vlc.move(True, 0)
         await self.shows("VLC is playing something else")
         self.assertIsNone(s.manager.status()["now"])
-        await s.manage(s.message["do"])
+        await s.manage("fix", what=s.message["do"])
         await until(lambda: s.vlc.url is None)
         await self.shows("Ready")
 
@@ -169,7 +169,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
         await s.manager.warm_up(s.player)
         await self.shows("Can’t reach TV")
         s.player.remote.reachable = True
-        await s.manage(s.message["do"])
+        await s.manage("fix", what=s.message["do"])
         await self.shows("Ready")
 
     async def test_this_pc(self):

@@ -34,7 +34,7 @@ class WhoAsks(AtHome):
                 self.assertEqual((await self.ask(there, Host=host))[0], 403, host)
 
     async def test_only_pages_of_the_app_itself(self):
-        for path in ("/", "/status", "/window.js", "/icon.png", "/dlna/x/device.xml"):
+        for path in ("/", "/status", "/window.js", "/shared.js", "/icon.png", "/dlna/x/device.xml"):
             for kind, status in (("same-origin", 200), ("none", 200), ("cross-site", 403), ("same-site", 403), ("else", 403)):
                 async with self.session.get(self.home + path, headers={"Sec-Fetch-Site": kind}) as r:
                     self.assertEqual(r.status, status, (path, kind))

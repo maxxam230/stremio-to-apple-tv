@@ -10,6 +10,7 @@ const ICONS = {
   next: icon('<path d="M6 5.5v13l9.5-6.5z" fill="currentColor"/><path d="M18.5 5.5v13"/>'),
   subtitles: icon('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 11h4M14 11h3M7 15h7"/>'),
   audio: icon('<path d="M4 10v4M8 6.5v11M12 9v6M16 4.5v15M20 10v4"/>'),
+  tv: icon('<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M9 20.5h6"/>'),
   close: icon('<path d="M6 6l12 12M18 6 6 18"/>'),
   fullScreen: icon('<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>'),
   leaveFullScreen: icon('<path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>'),

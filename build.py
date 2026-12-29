@@ -9,7 +9,7 @@ import PyInstaller.__main__
 
 NAME = "Stremio to Apple TV"
 FILE = "Stremio-to-Apple-TV.exe"  # GitHub does not keep spaces, and the update looks for this name
-DATA = ("window.html", "window.css", "window.js", "icons.js", "bridge.js", "icon.png")  # read with base.resource
+DATA = ("window.html", "window.css", "window.js", "phone.html", "phone.css", "phone.js", "shared.css", "shared.js", "icons.js", "bridge.js", "panel.js", "icon.png")  # read with base.resource
 here = Path(__file__).resolve().parent
 app = here / "app"
 dist = here / "dist"

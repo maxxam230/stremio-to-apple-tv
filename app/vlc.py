@@ -187,7 +187,7 @@ class Vlc:
         self.gone("quit")
         if lost:
             self.mark(self.lost_at)
-        log(f"{self.tv['name']}: VLC was closed")
+        log(f"{self.tv['name']}: VLC was closed", self.last_asked())
         if lost and self.blamed:
             self.on_quit()
 
@@ -199,6 +199,11 @@ class Vlc:
     def asked(self, *kinds, within):
         """Whether this PC asked for this itself, just now."""
         return any(time.monotonic() - self.sent.get(k, -99) < within for k in kinds)
+
+    def last_asked(self):
+        """What VLC was asked last, for the log. The question what it plays goes out all the time, so that doesn't count."""
+        kind, at = max(((k, t) for k, t in self.sent.items() if k != "playing"), key=lambda x: x[1], default=("", 0))
+        return f"({time.monotonic() - at:.1f}s after {kind})" if kind else ""
 
     def receive(self, m):
         self.heard = time.monotonic()

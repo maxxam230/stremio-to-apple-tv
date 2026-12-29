@@ -128,6 +128,16 @@
   }
   const remove = (type, cb, options) => { rawRemove(type, listeners.get(cb) || cb, options); listeners.delete(cb); };
 
+  // Closing Stremio's window can also hide it next to the clock. Minimizing doesn't say this.
+  let open = true;
+  rawAdd('message', event => {
+    let args = null;
+    try { args = JSON.parse(event.data).args; } catch { /* not ours */ }
+    if (!Array.isArray(args) || args[0] !== 'win-visibility-changed' || !args[1] || !!args[1].visible === open) return;
+    open = !!args[1].visible;
+    tell({ type: 'window', open });
+  });
+
   // Take the place of the connection to the PC player, in whichever way this browser version allows.
   const own = { postMessage: post, addEventListener: add, removeEventListener: remove };
   const ways = [

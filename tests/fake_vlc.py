@@ -151,7 +151,7 @@ class FakeVlc:
             self.front, self.closing, self.ended = False, None, 0.0  # tvOS puts VLC to sleep, and its screens are gone
         elif button == "menu" and self.ignores:
             self.ignores -= 1
-        elif button == "menu" and self.menu_works:
+        elif button == "menu" and self.menu_works and self.open:  # after a crash, the TV is on its home screen
             if self.url and self.screen:
                 self.jobs.append(asyncio.create_task(self.close()))  # the remote doesn't wait for it
             else:

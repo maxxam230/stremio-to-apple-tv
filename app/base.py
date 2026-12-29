@@ -14,7 +14,8 @@ import ifaddr
 # Others use base.PORT and base.CONFIG, because these can change after they are imported.
 PORT = int(os.environ.get("PORT", "8787"))
 CONFIG_FILE = Path(os.environ.get("CONFIG") or Path(os.environ.get("APPDATA") or Path.home()) / "stremio-appletv.json")
-RECENT = deque(maxlen=200)  # shown in the window
+RECENT = deque(maxlen=200)  # shown in the window and the console
+logged = 0  # how many lines there were
 # Where a link ends can't be seen, because a broken one may have a space or a quote in it. So the rest of the line goes too.
 LINK = re.compile(r"""
     (?:[a-z][a-z0-9+.-]*(?:://|%3A%2F%2F)|magnet:|www\.)[^\n]*
@@ -51,8 +52,10 @@ def is_number(value):
 
 def log(*parts):
     """A line for the window and for whoever helps. Links are left out here, so nobody else has to think of that."""
+    global logged
     line = without_links(" ".join(str(p) for p in (time.strftime("%H:%M:%S"), *parts)))
     RECENT.append(line)
+    logged += 1
     if sys.stdout:  # the app has no console
         print(line, flush=True)
 

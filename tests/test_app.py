@@ -363,11 +363,11 @@ class Phone(AtHome):
 
     async def test_the_files_of_the_page(self):
         _, key = await self.pair()
-        for at in ("/", f"/phone/{key}/"):
-            for name, kind in (("window.css", "text/css"), ("window.js", "text/javascript"), ("icons.js", "text/javascript")):
+        for at, page in (("/", "window"), (f"/phone/{key}/", "phone")):
+            for name, kind in (("shared.css", "text/css"), (page + ".css", "text/css"), ("shared.js", "text/javascript"), (page + ".js", "text/javascript"), ("icons.js", "text/javascript")):
                 async with self.session.get(self.home + at + name) as r:
                     self.assertEqual((r.status, r.content_type, r.headers["Cache-Control"]), (200, kind, "no-store"))
-        self.assertEqual((await self.ask("/phone/unknown/window.js"))[0], 403)
+        self.assertEqual((await self.ask("/phone/unknown/phone.js"))[0], 403)
 
     async def test_only_what_a_phone_may_do(self):
         _, key = await self.pair()
@@ -433,7 +433,7 @@ class Config(unittest.TestCase):
 
 
 class Window(unittest.TestCase):
-    page = "".join((Path(__file__).parent.parent / "app" / name).read_text("utf-8") for name in ("window.html", "window.css", "window.js"))
+    page = "".join((Path(__file__).parent.parent / "app" / name).read_text("utf-8") for name in ("phone.html", "phone.css", "phone.js", "shared.css", "shared.js"))
 
     def test_the_line_lets_the_mouse_through_to_the_slider(self):
         self.assertRegex(self.page, r"\.track \{[^}]*pointer-events: none")
@@ -450,11 +450,14 @@ class Port(unittest.TestCase):
             other.listen()
             other.settimeout(0.1)
             with mock.patch.object(base, "PORT", other.getsockname()[1]), mock.patch.object(main, "is_this_app", lambda port: False):
-                port, already_open = main.choose_port()
+                port, says = main.choose_port()
                 self.assertNotEqual(port, base.PORT)
-                self.assertFalse(already_open)
+                self.assertIsNone(says)
             with mock.patch.object(base, "PORT", other.getsockname()[1]), mock.patch.object(main, "is_this_app", lambda port: port == base.PORT):
-                self.assertEqual(main.choose_port(), (base.PORT, True))
+                with mock.patch.object(main, "open_again", lambda port: {"show": "stremio"}):
+                    self.assertEqual(main.choose_port(), (base.PORT, {"show": "stremio"}))
+                with mock.patch.object(main, "open_again", lambda port: {}):  # an older version
+                    self.assertEqual(main.choose_port(), (base.PORT, {}))
 
 
 if __name__ == "__main__":

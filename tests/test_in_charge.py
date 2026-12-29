@@ -327,7 +327,7 @@ class Paused(OnStage):
         await s.vlc.press("pause")
         await s.shows("paused")
         text = "\n".join(base.RECENT)
-        for who in ("VLC paused by itself", "paused from the window", "paused from Stremio", "paused from a phone", "paused on the TV"):
+        for who in ("VLC paused by itself", "pause from the window", "pause from Stremio", "pause from a phone", "paused on the TV"):
             self.assertIn(who, text)
 
 

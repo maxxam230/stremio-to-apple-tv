@@ -40,7 +40,9 @@ def is_yes_or_no(value):
 
 # Everything that Stremio's page may say, and what has to be in it
 SAYS = {"load": {"id": base.is_number, "url": is_text, "start": base.is_number}, "stop": {"id": base.is_number}, "pause": {"value": is_yes_or_no}, "seek": {"to": base.is_number},
-        "skip": {"by": base.is_number}, "volume": {"up": is_yes_or_no}, "audio": {"track": base.is_number}}
+        "skip": {"by": base.is_number}, "volume": {"up": is_yes_or_no}, "audio": {"track": base.is_number},
+        "window": {"open": is_yes_or_no}, "choose": {"tv": is_text}, "again": {}, "fix": {"do": is_text}, "settings": {}}
+BUTTONS = ("choose", "again", "fix", "settings")  # of our controls in its page
 
 
 def understood(m):
@@ -60,10 +62,15 @@ class Follower:
         self.page = Page(manager.session)
         self.chosen = "pc"  # the id of an Apple TV, or pc. Every start of the app begins on this PC, so this isn't saved.
         self.on = False  # connected to Stremio's page
-        self.state = "closed"  # on, or why not: closed, restart, starting, failed, unsupported, cut (closed during a video) or reconnecting
+        self.state = "closed"  # on, or why not: closed, restart, starting, failed, unsupported, missing, cut (closed during a video) or reconnecting
         self.dropped = 0.0  # when the link was lost
         self.moving = False  # another Apple TV was chosen during a video
         self.launched = 0.0
+        self.opened = False  # Stremio was open since the app started, or since it was opened again
+        self.away = 0.0  # since when it is closed
+        self.hidden = 0.0  # since when its window is hidden, which closing does when it may stay next to the clock
+        self.panel = True  # whether our controls have a place in its page
+        self.linked_at = 0.0
         self.closing = False
         self.poke = asyncio.Event()  # the TV did something, so tell Stremio now
         self.clear()
@@ -90,10 +97,14 @@ class Follower:
         """The chosen Apple TV, or None on this PC."""
         return self.manager.player(self.target)
 
-    async def choose(self, id):
+    async def choose(self, id, who="the laptop"):
         """Someone picked an Apple TV or this PC. A video that plays moves along, and goes on at the same spot."""
         before, came = self.player, self.target
+        if self.session and before and before is self.manager.player(id):
+            return  # it plays there already
         self.chosen = id
+        player = self.manager.player(id)
+        log(player.name if player else "this PC", "picked on", who)
         if id == "pc":
             plays = self.session is not None
             self.clear()
@@ -124,16 +135,29 @@ class Follower:
             return False  # the page is just loading
 
     # -- the link with Stremio -------------------------------------------------
+    async def begin(self):
+        """The app starts, so Stremio opens. One that is already open only comes to the front when it can be linked.
+        Otherwise it would have to restart, and our window asks that first."""
+        if not await asyncio.to_thread(stremio.running):
+            try:
+                await self.launch()
+            except (RuntimeError, OSError) as e:
+                log("could not open it:", base.describe(e))
+        elif await self.page.find(self.config.get("stremio_port")):
+            await asyncio.to_thread(stremio.show)
+
     async def launch(self):
         """Open Stremio so that it can be followed. A Stremio that is already open has to close first."""
         exe = await asyncio.to_thread(stremio.installed)
         if exe is None:
+            self.state = "missing"
             raise RuntimeError("Stremio was not found on this PC. Open it yourself and try again.")
         self.state, self.launched = "starting", time.monotonic()
         self.config["stremio_port"] = stremio.free_port()
         base.save_config()
         log("starting")
         await asyncio.to_thread(stremio.restart, exe, self.config["stremio_port"])
+        self.opened, self.away, self.hidden = False, 0.0, 0.0  # it counts as open once it is seen
 
     async def run(self):
         """Connect to Stremio whenever it is open."""
@@ -147,9 +171,9 @@ class Follower:
             except Exception as e:
                 log("lost the connection:", base.describe(e))
             if self.on:
-                self.on, self.dropped = False, time.monotonic()
+                self.on, self.dropped, self.hidden = False, time.monotonic(), 0.0
                 log("the link is gone")
-            if not self.closing and (self.session or tries % 3 == 0):
+            if not self.closing and (self.session or self.opened or tries % 3 == 0):
                 try:
                     await self.look()
                 except Exception as e:  # this has to go on, or Stremio is never linked again
@@ -160,18 +184,28 @@ class Follower:
     async def look(self):
         """Find out what Stremio does while there is no link."""
         open_now = await asyncio.to_thread(stremio.running)
+        starting = self.launched and time.monotonic() - self.launched < 30
+        if open_now:
+            self.opened, self.away = True, 0.0
+        elif self.opened and not starting and (not self.away or await asyncio.to_thread(stremio.updating)):
+            self.away = time.monotonic()
         if self.session:  # the TV plays on for a moment, because the link may come back
             if open_now and time.monotonic() - self.dropped < 10:
                 self.state = "reconnecting"
                 return
             await self.let_go()
             self.state = "restart" if open_now else "cut"
-        elif self.launched and time.monotonic() - self.launched < 30:
+        elif starting:
             self.state = "starting"
         elif open_now:
             self.state = "failed" if self.launched else "restart"
-        elif self.state != "cut" or self.launched:
+        elif self.state not in ("cut", "missing") or self.launched:
             self.state, self.launched = "closed", 0.0
+
+    def is_closed(self):
+        """Whether someone closed Stremio. It gets a few seconds, because it may come back by itself after an update."""
+        now = time.monotonic()
+        return bool(self.hidden and self.on and now - self.hidden > 2 or self.away and now - self.away > 3)
 
     async def let_go(self):
         """The video isn't Stremio's any more, so it closes on the TV."""
@@ -182,6 +216,7 @@ class Follower:
     async def linked(self):
         """There is a link with Stremio's page, for the first time or again."""
         self.on, self.state, self.launched = True, "on", 0.0
+        self.opened, self.away, self.linked_at = True, 0.0, time.monotonic()
         log("connected, what you play goes to the TV")
         s = self.session
         text = await self.page.js("window.__tv && window.__tv.load ? (({id, url, start}) => JSON.stringify({type: 'load', id, url, start}))(window.__tv.load) : null") if s else None
@@ -201,7 +236,7 @@ class Follower:
                 log("this version can't be followed, use the cast button")
                 return
             await self.linked()
-            await asyncio.gather(self.tell_loop(), self.info_loop())
+            await asyncio.gather(self.tell_loop(), self.info_loop(), self.panel_loop())
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -245,6 +280,27 @@ class Follower:
                          loading=does == "loading" and s.stage != "choosing" and not paused)
         await self.page.js(f"window.__tv && window.__tv.state({json.dumps(state)})")
 
+    async def panel_loop(self):
+        """Keep our controls in Stremio's page up to date. The video never waits for this."""
+        shown, sent = None, 0.0
+        while True:
+            text = json.dumps(self.manager.panel())
+            if text != shown or time.monotonic() - sent > 2:  # again, because the page can be loaded again
+                try:
+                    self.placed(await self.page.js(f"window.__panel ? window.__panel.show({text}) : false"))
+                except (RuntimeError, asyncio.TimeoutError):
+                    self.placed(False)
+                shown, sent = text, time.monotonic()
+            await asyncio.sleep(0.2)
+
+    def placed(self, works):
+        """Whether our controls could be shown. While the page is still loading they can't, so that doesn't count."""
+        if works:
+            self.panel = True
+        elif self.panel and time.monotonic() - self.linked_at > 15:
+            self.panel = False
+            log("the controls have no place in its page, so use the window of the app")
+
     async def info_loop(self):
         """Keep up with the title and the chosen subtitles."""
         last = None
@@ -285,10 +341,15 @@ class Follower:
         if not understood(m):
             return log("its page said something that this app doesn't know")
         kind, s, p = m["type"], self.session, self.player
+        if kind == "window":
+            self.hidden = 0.0 if m["open"] else self.hidden or time.monotonic()
+            return
         # While Stremio still chooses, it also pauses and plays by itself.
         source = "stremio" if not s or s.stage == "choosing" else "laptop"
         try:
-            if kind == "load":
+            if kind in BUTTONS:
+                await self.pressed(m)
+            elif kind == "load":
                 await self.load(m)
             elif not s or not p:
                 return
@@ -314,6 +375,18 @@ class Follower:
             await self.tell()
         except Exception as e:
             log(f"{kind}:", base.describe(e))
+
+    async def pressed(self, m):
+        """A button of our controls in Stremio's page."""
+        kind = m["type"]
+        if kind == "choose" and (m["tv"] == "pc" or self.manager.player(m["tv"])):
+            await self.choose(m["tv"])
+        elif kind == "again" and self.session:
+            await self.manager.controls.do("reload")
+        elif kind == "fix":
+            await self.manager.fix(m["do"])
+        elif kind == "settings":
+            self.manager.open_window()
 
     async def load(self, m):
         """Stremio starts a video. While it chooses subtitles and audio, VLC opens and the link is looked up."""
@@ -436,5 +509,6 @@ class Follower:
         if self.on:
             try:
                 await self.page.js("window.__tv && window.__tv.state({on: false})", timeout=1)
+                await self.page.js("window.__panel ? window.__panel.show(null) : false", timeout=1)
             except Exception:
                 pass

@@ -1,4 +1,4 @@
-"""The app's own window: its page, what it shows, and its buttons. The phones use the same page and the same parts."""
+"""The app's own window: its page, what it shows, and its buttons. The page of the phones uses the same parts."""
 import asyncio
 import json
 import time
@@ -22,9 +22,9 @@ def send(name):
     return answer
 
 
-def pages(at):
-    """The routes of the page itself, below the given address."""
-    return [web.get(at, send("window.html")), *(web.get(at + name, send(name)) for name in ("window.css", "window.js", "icons.js"))]
+def pages(at, page):
+    """The routes of a page itself, below the given address. The window and the phone each have their own, and share the rest."""
+    return [web.get(at, send(page + ".html")), *(web.get(at + name, send(name)) for name in ("shared.css", page + ".css", "icons.js", "shared.js", page + ".js"))]
 
 
 async def begin(request):
@@ -72,13 +72,13 @@ def value_of(body):
     return next((body[k] for k in ("by", "to", "value") if k in body), None)
 
 
-async def command(manager, body, source):
+async def command(manager, body, source, who=""):
     """Do what a button on the page asks for. The answer says where the video really is, so that the bar is right."""
     player = manager.player(body["tv"]) if body.get("tv") else manager.controls.player()
     if player is None:
         raise web.HTTPConflict()
     try:
-        await manager.controls.do(body.get("do"), value_of(body), player, source=source)
+        await manager.controls.do(body.get("do"), value_of(body), player, source=source, who=who)
     except LaptopWins as e:
         return web.json_response({"error": str(e), "time": int(player.place())}, status=409)
     except BadValue:
@@ -89,12 +89,15 @@ async def command(manager, body, source):
     return web.json_response({"time": int(player.place())})
 
 
+def for_window(status):
+    """Without the log. It is long, so the window asks for it when someone wants to see it."""
+    return {k: v for k, v in status.items() if k not in ("log", "logged")}
+
+
 def routes(manager):
     """What only the window on this PC may ask."""
     def look():
-        status = manager.status()
-        status.pop("log")  # it is long, so the window asks for it when someone wants to see it
-        return status
+        return for_window(manager.status())
 
     async def tell(request):
         """The app also uses this connection to see that its window is open."""
@@ -116,7 +119,7 @@ def routes(manager):
         """Everything that isn't a command for the video: the Apple TVs, phones, updates and Stremio."""
         body = await asked(request)
         do = {"scan": manager.scan, "pair": manager.pair, "code": manager.code, "cancel": manager.cancel, "remove": manager.remove,
-              "stremio": manager.follower.launch, "retry": manager.retry, "close_other": manager.close_other, "target": manager.follower.choose,
+              "fix": manager.fix, "again": manager.again, "console": manager.show_console, "target": manager.follower.choose,
               "update": manager.updates.install, "ignore_update": manager.updates.ignore, "look": manager.updates.look, "resize": manager.resize,
               "invite": manager.phones.invite, "cancel_invite": manager.phones.cancel_invite, "remove_phone": manager.phones.remove}.get(body.pop("do", None))
         if do is None:
@@ -126,4 +129,4 @@ def routes(manager):
         except Exception as e:
             return web.json_response({"error": describe(e)}, status=502)
 
-    return [*pages("/"), web.get("/window", tell), web.get("/status", status), web.post("/controls/do", do), web.post("/manage", manage)]
+    return [*pages("/", "window"), web.get("/window", tell), web.get("/status", status), web.post("/controls/do", do), web.post("/manage", manage)]

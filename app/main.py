@@ -1,9 +1,10 @@
 """Stremio to Apple TV: plays what you play in Stremio in VLC on an Apple TV. This file starts it.
 
-Its window is a page that only this PC can open. Closing the window stops the program.
+It opens Stremio, and closes together with it. Its own window is a page that only this PC can open.
 """
 import asyncio
 import http.client
+import json
 import logging
 import os
 import socket
@@ -18,7 +19,10 @@ from pathlib import Path
 from aiohttp import web
 
 import base
+import console
+import desktop
 import media
+import stremio
 import update
 from base import describe
 from dlna import start_ssdp, watch_stremio
@@ -29,33 +33,50 @@ from server import make_app
 NAME = "Stremio to Apple TV"  # the window's title ends with this
 
 
-async def serve(ready):
-    """Runs everything until the window is closed."""
+async def serve():
+    """Runs everything until Stremio is closed."""
     async with media.new_session() as session:
         manager = Manager(session)
+        manager.open_window = lambda: show_window() or open_window()
+        opening = asyncio.create_task(manager.follower.begin())  # first, because someone waits for it
         runner = web.AppRunner(make_app(manager), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", base.PORT).start()
-        if "--updated" in sys.argv:  # the window of the version before connects again
-            asyncio.get_running_loop().call_later(6, lambda: manager.seen_window or ready())
-        else:
-            ready()
+        if "--debug" in sys.argv or base.CONFIG.get("console"):
+            manager.console.start()
         ssdp, joining = await start_ssdp(manager.players)
         vlc_watch = await watch_for_vlc()
-        keep = [joining, vlc_watch, asyncio.create_task(manager.phones.announce(vlc_watch[0])), asyncio.create_task(watch_stremio(manager, ssdp)), asyncio.create_task(manager.follower.run()), asyncio.create_task(manager.keep_ready()), asyncio.create_task(manager.updates.watch())]
+        keep = [opening, joining, vlc_watch, asyncio.create_task(manager.phones.announce(vlc_watch[0])), asyncio.create_task(watch_stremio(manager, ssdp)), asyncio.create_task(manager.follower.run()), asyncio.create_task(manager.keep_ready()), asyncio.create_task(manager.updates.watch())]
         if sys.platform == "win32":
             StremioKeys(manager, asyncio.get_running_loop()).start()
 
         keep.append(asyncio.create_task(manager.refresh_addresses()))
-        closed, started = 0, time.monotonic()
-        # A reload closes the connection for a moment, so only stop once the window is really gone.
-        while closed < 4:
-            await asyncio.sleep(1)
-            closed = closed + 1 if manager.seen_window and not manager.windows else 0
-            if not manager.seen_window and time.monotonic() - started > 60:
-                raise RuntimeError("its window did not open")
+        await opening
+        await until_closed(manager)
         await manager.release()
-        os._exit(0)  # the window is closed, so stop right now instead of waiting for searches that are still running
+        await asyncio.sleep(0.3)  # our window hears that it can close too
+        os._exit(0)  # stop right now instead of waiting for searches that are still running
+
+
+async def until_closed(manager):
+    """Wait until Stremio is closed, and open our window when something needs it. As long as Stremio didn't open yet, the app
+    stops with our window."""
+    asked, reason, since, closed, started = set(), "", 0.0, 0, time.monotonic()
+    while not manager.finished():
+        now, last = time.monotonic(), reason
+        reason = manager.needs_window()
+        since = since if reason == last else now
+        # Stremio needs a moment before it can be linked, so a reason has to stay for a while. Each one opens it once.
+        if reason and reason not in asked and now - since >= 2:
+            asked.add(reason)
+            manager.windows or manager.open_window()
+        if not manager.follower.opened and not manager.follower.launched and manager.updates.progress is None:
+            closed = closed + 1 if manager.seen_window and not manager.windows else 0  # a reload closes it for a moment
+            if closed > 8:
+                return
+            if not manager.seen_window and now - started > 60:
+                raise RuntimeError("its window did not open")
+        await asyncio.sleep(0.5)
 
 
 def open_window():
@@ -73,35 +94,17 @@ def open_window():
 
 def show_window():
     """Bring the window that is already open to the front. Returns False when it isn't found."""
-    if sys.platform != "win32":
-        return False
-    import ctypes
-    from ctypes import wintypes
-    user32, found = ctypes.WinDLL("user32"), []
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def look(window, _):
-        title = ctypes.create_unicode_buffer(500)
-        user32.GetWindowTextW(window, title, 500)
-        if user32.IsWindowVisible(window) and title.value.endswith(NAME):
-            found.append(window)
-        return True
-    user32.EnumWindows(look, 0)
-    if not found:
-        return False
-    if user32.IsIconic(wintypes.HWND(found[0])):
-        user32.ShowWindow(wintypes.HWND(found[0]), 9)  # restore
-    user32.SetForegroundWindow(wintypes.HWND(found[0]))
-    return True
+    return desktop.bring_to_front(lambda title, _: title.endswith(NAME))
 
 
-def look_again():
-    """Ask the app that is already open to look for an update."""
-    ask = urllib.request.Request(f"http://127.0.0.1:{base.PORT}/manage", b'{"do": "look"}', {"Content-Type": "application/json"})
+def open_again(port):
+    """Tell the app that is already open that it was opened again. Returns what it says, or nothing for an older version."""
+    ask = urllib.request.Request(f"http://127.0.0.1:{port}/manage", b'{"do": "again"}', {"Content-Type": "application/json"})
     try:
-        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=2).close()
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=12) as r:
+            return json.load(r)
     except (OSError, ValueError, http.client.HTTPException):
-        pass  # it goes on by itself
+        return {}
 
 
 def message(text):
@@ -151,34 +154,46 @@ def is_this_app(port):
 
 
 def choose_port():
-    """The port to use, and whether the app is already open there. Other programs may use the first one."""
+    """The port to use, and what the app that is already open there says, or None. Other programs may use the first one."""
     ports = range(base.PORT, base.PORT + 5)
-    for _ in range(80 if "--updated" in sys.argv else 1):  # after an update, the version before is still closing
+    says = {}
+    for _ in range(80):
         busy = [p for p in ports if not is_free(p)]
         ours = next((p for p in busy if is_this_app(p)), None)
         if ours is None:
-            return next((p for p in ports if p not in busy), None), False
+            return next((p for p in ports if p not in busy), None), None
+        # After an update, the version before is still closing. And so is an app whose Stremio was just closed.
+        if "--updated" not in sys.argv:
+            says = open_again(ours)
+            if not says.get("closing"):
+                break
         time.sleep(0.25)
-    return ours, True
+    return ours, says
 
 
 def main():
-    """Start, or show the app that is already open."""
+    """Start, or show what is already open."""
     logging.disable(logging.CRITICAL)
     warnings.simplefilter("ignore", DeprecationWarning)  # pyatv renamed its volume buttons, the old ones do not wait for a reply
-    port, already_open = choose_port()
+    if "--console" in sys.argv:
+        return console.follow(int(sys.argv[sys.argv.index("--console") + 1]))
+    port, says = choose_port()
     if port is None:
         return message("Other programs on this PC use the ports that this app needs (8787 to 8791). Close them and try again.")
     base.PORT = port
-    if already_open:
-        look_again()
-        return show_window() or open_window()
+    if says is not None:
+        # This program was just opened by someone, so only this one may put a window in front.
+        if says.get("show") == "stremio":
+            stremio.show()
+        elif says.get("show") != "":
+            show_window() or open_window()
+        return
     if update.program():
         update.places(update.program())[2].unlink(missing_ok=True)  # of an update that was interrupted
         if "--updated" in sys.argv:
             refresh_icon()
     try:
-        asyncio.run(serve(open_window))
+        asyncio.run(serve())
     except Exception as e:
         message(f"Stremio to Apple TV had to stop: {describe(e)}")
     os._exit(0)  # don't wait for the keyboard thread
