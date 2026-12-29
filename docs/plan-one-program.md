@@ -1,15 +1,25 @@
 # Plan: Stremio and this app as one program
 
-> The owner said yes to the idea, to starting on "This PC", and to the order below. Build one step at a time. The owner tries each step before the next one starts. Bugs that the owner finds in the newest version come first. Write a failing test first, tick the boxes, and run `tests/run.py` and `tests/measure.py` after each step. Never use the real Apple TV (rule 11) and never publish (rule 10).
+> The owner said yes to the idea, to starting on "This PC", and to the order below. The owner wants to test only once: **steps 1 to 3 are built one after the other and ship together as 2.0.0.** There is no 1.3 or 1.4. Bugs that the owner finds in the newest version come first. Write a failing test first, tick the boxes, and run `tests/run.py` and `tests/measure.py` after each step. Never use the real Apple TV (rule 11) and never publish (rule 10).
 
 **Goal:** the owner opens Stremio like always, and the TV controls are there. From then on the owner only sees Stremio, with the TV controls inside it. Closing Stremio closes everything. Nothing changes on the TV.
 
-| Step | What | Version (a suggestion) |
+| Step | What | Release |
 | --- | --- | --- |
 | 0 | Tidy the code and the docs. Nothing changes for the user. | none |
-| 1 | Always start on "This PC" | 1.3.0 |
-| 2 | The controls inside Stremio, and one icon | 1.4.0 |
+| 1 | Always start on "This PC" | none |
+| 2 | The controls inside Stremio, and one icon | none |
 | 3 | An installer, and Stremio's own icon opens everything | 2.0.0 |
+
+## How to work without the owner testing in between
+
+- [ ] After each step: all tests, `tests/measure.py`, and every check of that step under "The agent checks on the laptop". Go on only when all of it is right. Write what was seen under the step.
+- [ ] Commit each part on its own, and give the end of each step a git tag (`step-1`, `step-2`, `step-3`). When the owner's test shows a problem, this makes it possible to find the step that caused it.
+- [ ] `VERSION` stays as it is until everything is finished (it becomes 2.0.0 in the last commit). Until then a push to `main` makes no release.
+- [ ] **Stop and ask the owner only for:** Stremio that opens more than a second slower; a menu of Stremio that doesn't really control the audio or subtitles on the TV; safety that costs noticeable speed; or something that can only be built by breaking a wish of the owner. Everything else: choose, and write down why.
+- [ ] Put Stremio's shortcuts, its settings and the owner's own settings file back after every try on the laptop. Use an empty settings file (`CONFIG`) and the lock of `tests/only_this_pc.py`, so that nothing looks for the Apple TV.
+
+**Safety:** version 1.2.2 is being checked for safety. What has to change goes here. Don't start step 1 before that result is in.
 
 [plan-1.3.0.md](plan-1.3.0.md) is an older proposal without a yes. It isn't part of this plan, and needs another number if it is ever built.
 
@@ -46,7 +56,7 @@ The owner wants code that is split into clear parts and documented in full, so t
 - [ ] A comment above every class and every method that isn't obvious says why it is there.
 - [ ] Run the tests and `measure.py` again. The times may not be slower.
 
-*Done when:* the same tests pass, the .exe starts, and no file mixes the jobs in the table. Then the owner uses the app for an evening before step 1 is released: moving code can break what only a real TV shows.
+*Done when:* the same tests pass, the .exe starts, and no file mixes the jobs in the table.
 
 ## Step 1: always start on "This PC"
 
@@ -59,7 +69,7 @@ The owner wants code that is split into clear parts and documented in full, so t
 
 *Tests:* a settings file with a TV in `target` still starts on "This PC" and sends nothing to that TV. After picking a TV, each case above leaves `target` alone.
 
-**The owner checks:** open the app and play something: it plays on the PC. Pick the TV: VLC opens and the video moves there. The next episode stays on the TV.
+**The agent checks on the laptop**, with the stand-in for VLC as the TV: the app opens on "This PC" and nothing is sent to the TV. After switching, VLC opens and the video moves there. The next episode, an error and a restart of Stremio leave it on the TV.
 
 ## Step 2: the controls inside Stremio, and one icon
 
@@ -111,7 +121,7 @@ Checked in the code of 1.2.2.
 
 *Tests:* the TV switch is there on every page, and stays after going to another page; no panel without a video on a TV; a panel that throws leaves the video alone; a title with HTML shows as plain text; an unknown command is refused; closing Stremio stops everything; a short loss of the link and minimizing don't.
 
-**The owner checks:** open one icon. Switch to the TV from the home page and from the player. Play, skip, full screen, another language, other subtitles. Close Stremio: the video stops, VLC closes and nothing keeps running.
+**The agent checks on the laptop**, in the real Stremio with the stand-in for VLC as the TV: the switch on every page and in the player, the menus of Stremio over the panel, full screen, the keys, another language, other subtitles. Close Stremio with "quit on close" on and off, and minimize it. Then look in the task manager that nothing keeps running. Save pictures of each page and compare them with the ones the owner agreed to.
 
 ## Step 3: an installer, and Stremio's own icon
 
@@ -137,6 +147,7 @@ Never give the installer the old file name: old versions would put it in the pla
 - [ ] Uninstalling closes the app and removes the whole folder, also "(previous)" and a half download. It asks whether the paired Apple TVs and phones should be forgotten too. Standard is no.
 - [ ] Afterwards the app says that the old .exe can be deleted. It doesn't delete it by itself.
 - [ ] `build.py` makes the installer too, and the build tries it: install without questions, start, check the version, uninstall, and see that the folder is gone. Look first whether GitHub's Windows machine has Inno Setup. If not, download a fixed version and check its SHA-256.
+- [ ] The offer to install downloads from the newest published release. A draft isn't one, so the owner tests a draft with the installer itself.
 - [ ] `README.txt` starts with the installer. The .exe without installing stays possible.
 
 ### Stremio's own icon opens everything
@@ -156,7 +167,51 @@ The owner doesn't want a second icon. Stremio can't load our controls by itself,
 
 **What the owner may notice once:** the Windows firewall may ask again, because the program is in a new place: private networks only. Windows may also warn that it doesn't know the installer, as it did for the .exe, because neither is signed.
 
-**The owner checks:** update as usual, press yes, and open Stremio from the Start menu: the TV button is there. The Apple TVs and phones are still there. The next update works as before.
+**The agent checks on the laptop**: install, open Stremio from the Start menu and the desktop, measure how much slower it opens, pretend an update of Stremio, switch the question off and on, uninstall, and see that every shortcut is back and the folder is gone. A settings file with a TV and a phone from 1.2.2 still works. An update from 1.2.2 to the new .exe, the offer to install, and an update of the installed app are tried with a pretended release.
+
+## Finish: one draft, 2.0.0
+
+- [ ] The whole change read once more: duplicate methods, personal information, leftovers of the old window.
+- [ ] All docs, `README.txt` and `CHANGELOG.md` in words for users. `VERSION` to 2.0.0 in the last commit. The build makes the draft with the .exe, the zip and the installer.
+- [ ] Tell the owner in a few lines what was found on the laptop, and give them the list below. Then stop. Only the owner publishes.
+
+## The owner's test of 2.0 on the real Apple TV
+
+About half an hour. Go from top to bottom, and write down the number where something goes wrong. After a problem: "Apple TV settings", Help, "Copy text".
+
+**Install**
+
+1. Keep the old .exe. Close it, download `Stremio-to-Apple-TV-Setup.exe` from the draft on the Releases page, and open it.
+2. Open Stremio with its own icon. The TV switch is there and says "This PC".
+3. Open "Apple TV settings". The Apple TVs and phones are still there.
+
+**Start on this PC**
+
+4. Play a film. It plays on the PC, and nothing happens on the TV.
+5. Switch to the TV in the player. VLC opens, and the film goes on there at the same spot, with picture and sound.
+6. The player shows the title and which TV, and it looks clean.
+
+**On the TV**
+
+7. Pause, play, drag the bar, and skip 30 seconds a few times quickly.
+8. Choose another language in Stremio, then other subtitles, then no subtitles. The film goes on each time.
+9. Let the next episode start. It stays on the TV.
+10. Go back and play something else. It goes to the TV too.
+11. Pause and stop with the TV remote. Stremio shows it.
+12. Pause with the phone.
+13. Switch back to "This PC". The film goes on there, and VLC closes on the TV.
+
+**Close**
+
+14. Play on the TV and minimize Stremio. The film goes on.
+15. Close Stremio. The film stops, and VLC closes on the TV.
+16. Open Stremio again. It says "This PC" again.
+
+**After publishing**
+
+17. Open the old .exe, and update. The new version asks to install itself, and that works. On a PC that has 2.0 already, it only brings back what is there.
+
+If something important is broken, don't publish. The old .exe still works, and uninstalling 2.0 puts Stremio's icons back.
 
 ## Not in this plan
 
