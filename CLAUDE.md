@@ -29,7 +29,7 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 3. **VLC opens when someone picks a TV. It closes when the app closes, or when someone picks "This PC" again. In between it never closes.** Every start of the app begins on "This PC", and nothing on a TV is touched before someone picks it. Only a person changes which TV is picked. Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
 4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
 5. The app never starts by itself and never runs in the background. It opens Stremio, and closing Stremio closes everything: the video, VLC and the app. Minimizing, a dropped link and an update of Stremio don't.
-6. Safe, and only on the home network. Never make anything reachable from outside, and never open the controls to a device that isn't paired.
+6. Safe, and only on the home network, and only once someone picks a TV, looks for one or connects a phone (`Manager.use_network`). Never make anything reachable from outside, and never open the controls to a device that isn't paired.
 7. Speed matters: starting, switching and 30-second skips.
 8. Audio and subtitles from add-ons must keep working. No "skip intro" button.
 9. The window looks modern and calm. Every message is short and plain, with at most one main button.

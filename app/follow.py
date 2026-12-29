@@ -65,7 +65,7 @@ class Follower:
         self.state = "closed"  # on, or why not: closed, restart, starting, failed, unsupported, missing, cut (closed during a video) or reconnecting
         self.dropped = 0.0  # when the link was lost
         self.moving = False  # another Apple TV was chosen during a video
-        self.launched = 0.0
+        self.launched, self.launching = 0.0, False
         self.opened = False  # Stremio was open since the app started, or since it was opened again
         self.away = 0.0  # since when it is closed
         self.hidden = 0.0  # since when its window is hidden, which closing does when it may stay next to the clock
@@ -102,6 +102,8 @@ class Follower:
         before, came = self.player, self.target
         if self.session and before and before is self.manager.player(id):
             return  # it plays there already
+        if id != "pc":
+            await self.manager.use_network()
         self.chosen = id
         player = self.manager.player(id)
         log(player.name if player else "this PC", "picked on", who)
@@ -156,7 +158,11 @@ class Follower:
         self.config["stremio_port"] = stremio.free_port()
         base.save_config()
         log("starting")
-        await asyncio.to_thread(stremio.restart, exe, self.config["stremio_port"])
+        self.launching = True  # one that is open closes first, and that doesn't count
+        try:
+            await asyncio.to_thread(stremio.restart, exe, self.config["stremio_port"])
+        finally:
+            self.launching = False
         self.opened, self.away, self.hidden = False, 0.0, 0.0  # it counts as open once it is seen
 
     async def run(self):
@@ -187,7 +193,7 @@ class Follower:
         starting = self.launched and time.monotonic() - self.launched < 30
         if open_now:
             self.opened, self.away = True, 0.0
-        elif self.opened and not starting and (not self.away or await asyncio.to_thread(stremio.updating)):
+        elif self.opened and not self.launching and (not self.away or await asyncio.to_thread(stremio.updating)):
             self.away = time.monotonic()
         if self.session:  # the TV plays on for a moment, because the link may come back
             if open_now and time.monotonic() - self.dropped < 10:

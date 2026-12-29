@@ -41,21 +41,42 @@ async def serve():
         opening = asyncio.create_task(manager.follower.begin())  # first, because someone waits for it
         runner = web.AppRunner(make_app(manager), access_log=None)
         await runner.setup()
-        await web.TCPSite(runner, "0.0.0.0", base.PORT).start()
+        await web.TCPSite(runner, "127.0.0.1", base.PORT).start()
         if "--debug" in sys.argv or base.CONFIG.get("console"):
             manager.console.start()
-        ssdp, joining = await start_ssdp(manager.players)
-        vlc_watch = await watch_for_vlc()
-        keep = [opening, joining, vlc_watch, asyncio.create_task(manager.phones.announce(vlc_watch[0])), asyncio.create_task(watch_stremio(manager, ssdp)), asyncio.create_task(manager.follower.run()), asyncio.create_task(manager.keep_ready()), asyncio.create_task(manager.updates.watch())]
+        keep = [opening, *map(asyncio.create_task, (offer_cast(manager), manager.follower.run(), manager.keep_ready(), manager.updates.watch()))]
+
+        async def join_network():
+            await web.TCPSite(runner, "0.0.0.0", base.PORT).start()  # next to the one for this PC
+            keep.append(asyncio.create_task(look_around(manager)))
+        manager.join_network = join_network
         if sys.platform == "win32":
             StremioKeys(manager, asyncio.get_running_loop()).start()
 
-        keep.append(asyncio.create_task(manager.refresh_addresses()))
         await opening
         await until_closed(manager)
         await manager.release()
         await asyncio.sleep(0.3)  # our window hears that it can close too
         os._exit(0)  # stop right now instead of waiting for searches that are still running
+
+
+async def look_around(manager):
+    """Where VLC listens, a name for the phones, and Apple TVs that got another address. Nobody has to wait for these."""
+    try:
+        network, _browser = await watch_for_vlc()
+        await asyncio.gather(manager.phones.announce(network), manager.refresh_addresses())
+    except Exception as e:
+        base.log("could not look around on the network:", describe(e))
+    await asyncio.Event().wait()  # keeps them
+
+
+async def offer_cast(manager):
+    """The backup for a Stremio that can't be linked: the Apple TVs in its own cast menu."""
+    while manager.follower.state not in ("unsupported", "failed"):
+        await asyncio.sleep(1)
+    await manager.use_network()
+    ssdp, _joining = await start_ssdp(manager.players)
+    await watch_stremio(manager, ssdp)
 
 
 async def until_closed(manager):

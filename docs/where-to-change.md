@@ -8,6 +8,7 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | A button inside Stremio | `panel.js`. What it may send: `SAYS` and `Follower.pressed`. What it shows: `Manager.panel`. | `test_panel.py`, `test_inside_stremio.py`, and by hand `real_stremio.py` | Only add layers of our own. Put their place in `style`, because Stremio's rules for a `div` win from `:host`. |
 | A button in the window | `window.html`, `window.css`, `window.js`, and `window.py`: `routes`, `manage` when it isn't about the video | `test_app.py` | |
 | A button on the phone | `phone.html`, `phone.css`, `phone.js` | `test_app.py`: `Window`, `Phone` | What a phone may do is in `phone.py`: `CONTROLS`. |
+| When the app goes on the home network | `Manager.use_network`, and `join_network` in `main.py` | `test_home_network.py` | Never before someone wants a TV or a phone. |
 | When our window opens by itself | `Manager.needs_window` | `test_inside_stremio.py`: `OurWindow` | |
 | When the app stops | `Follower.is_closed`, `main.until_closed` | `test_inside_stremio.py`: `Closing` | Minimizing or a dropped link must not stop it. |
 | An icon | `icons.js`: `ICONS` | | `scene` in it is the drawn picture for films without one. |

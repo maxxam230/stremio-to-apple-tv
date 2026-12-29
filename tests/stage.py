@@ -99,6 +99,7 @@ class Stage:
         self.session = media.new_session()
         self.manager = manager.Manager(self.session)
         self.player, self.follower = self.manager.players[0], self.manager.follower
+        self.manager.on_network.set()
         self.follower.chosen = "tv"  # as if someone picked it. The app itself starts on this PC.
         self.patch(base, "PORT", await self.serve(server.make_app(self.manager)))
 

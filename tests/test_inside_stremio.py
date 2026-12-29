@@ -156,6 +156,21 @@ class Closing(FromStremio):
         s.follower.away -= 6
         self.assertTrue(s.manager.finished())
 
+    async def test_stremio_closes_right_after_it_opened(self):
+        s = await self.linked([])
+        s.follower.on, s.follower.launched = False, time.monotonic()
+        await s.follower.look()
+        s.follower.away -= 6
+        self.assertTrue(s.manager.finished())
+
+    async def test_our_window_stays_away_while_it_closes(self):
+        s = await self.linked([])
+        s.follower.on = False
+        await s.follower.look()
+        for state in ("closed", "restart", "failed"):
+            s.follower.state = state
+            self.assertEqual(s.manager.needs_window(), "")
+
     async def test_only_the_link_drops(self):
         s = await self.linked(["stremio"])
         s.follower.on, s.follower.dropped = False, time.monotonic()

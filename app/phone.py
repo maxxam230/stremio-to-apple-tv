@@ -110,6 +110,7 @@ class Phones:
     # -- pairing -------------------------------------------------------------------
     async def invite(self):
         """A QR code for the app's window."""
+        await self.manager.use_network()
         now, code = time.monotonic(), secrets.token_urlsafe(16)
         self.codes = {code: now + CODE_LIFE}  # a new code replaces the one before
         player = self.manager.follower.target_player() or next(iter(self.manager.players), None)  # the network where the TV is

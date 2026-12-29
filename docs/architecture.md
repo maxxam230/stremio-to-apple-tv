@@ -34,7 +34,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 
 | File | What it is for | Main parts |
 | --- | --- | --- |
-| `main.py` | Starts and stops everything | `main`, `serve`, `until_closed`, `open_window`, `choose_port`, `open_again` |
+| `main.py` | Starts and stops everything | `main`, `serve`, `look_around`, `offer_cast`, `until_closed`, `open_window`, `choose_port`, `open_again` |
 | `desktop.py` | The windows of programs on this PC | `bring_to_front` |
 | `console.py` | A console that follows the log, as a program of its own | `Console`, `follow` |
 | `base.py` | Settings, log, addresses | `CONFIG`, `save_config`, `log`, `without_links`, `networks`, `address_for` |
@@ -121,13 +121,15 @@ Every start begins on this PC (`Follower.chosen`, which isn't saved), and nothin
 
 **Opening and closing.** `Follower.begin` opens Stremio first. `main.until_closed` then waits for `Follower.is_closed`: Stremio's program is gone for 3 seconds, or its window hides next to the clock for 2 (`win-visibility-changed`, which minimizing doesn't send). While Stremio's own installer runs (`stremio.updating`), the app waits. A second start asks the first one what to show (`Manager.again`), and waits when that one is just closing. When the app stops, our window hears `closing` and closes too.
 
+**The home network.** The app starts on 127.0.0.1 only, so Windows has nothing to ask when someone just watches on this PC. `Manager.use_network` opens the same pages to the network, once. `Follower.choose` calls it for a TV, `Phones.invite` for a phone, and `main.offer_cast` when Stremio can't be linked. Only then does the app follow VLC on the TVs, and `main.look_around` searches for VLC and for TVs with another address. It stays on the network until it closes.
+
 **The console.** `Console` starts this program again with `--console`, which reads `/status` and prints what is new. Switched on under Help (`console` in the settings) or with `--debug`.
 
 **The cast menu.** When Stremio can't be followed, the app still poses as a DLNA TV that only this PC sees. `Player.casting` takes the original link out of the converted one.
 
 ## The tests
 
-`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `test_checks.py` has what comes in: who asks, values and texts. `test_inside_stremio.py` has our controls in Stremio's page and closing together, and `test_panel.py` draws them in a hidden Edge. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts, and `test_situation.py` those of the messages. These play from start to end: `test_starting.py`, `test_skipping.py`, `test_audio_and_subtitles.py`, `test_stopping.py`, `test_in_charge.py`, and `test_vlc.py` for what VLC says. `test_checks.py` has what comes in: who asks, values and texts. `test_inside_stremio.py` has our controls in Stremio's page and closing together, and `test_panel.py` draws them in a hidden Edge. `test_home_network.py` checks that the app stays off the network until it is needed. `tests/fake_vlc.py` behaves like VLC 3.7.4, `tests/stage.py` puts films and a stand-in for Stremio around it, and fails every test in which `menu` was pressed without a video. `tests/bridge_test.js` runs `bridge.js` in Node, and `tests/measure.py` times the steps. `tests/run.py` runs all tests at the same time. Two checks are run by hand: `tests/real_stremio.py` opens the real Stremio, and `tests/real_vlc.py` uses VLC for Windows.
 
 ## The settings file
 

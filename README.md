@@ -6,7 +6,7 @@ A small Windows app that plays what you play in Stremio in VLC on your Apple TV.
 - VLC stays open between videos, and Stremio's player always says what is going on.
 - Subtitles from Stremio's add-ons, another audio track, and the next episode.
 - Your phone as the remote, iPhone or Android: scan a QR code, nothing to install.
-- Works on your own network. It closes together with Stremio and never starts by itself.
+- Works on your own network, and stays off it until you pick a TV or connect a phone. It closes together with Stremio and never starts by itself.
 
 ## Install
 

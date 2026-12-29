@@ -7,7 +7,7 @@ ON EACH APPLE TV, ONCE
 ON THE PC, ONCE
 1. Close the older version and replace it with this "Stremio to Apple TV.exe". Your Apple TVs stay paired.
 2. Open it. Windows may say it doesn't know the app: choose "More info", then "Run anyway".
-   If the firewall asks, allow private networks only.
+   When you first pick a TV or connect a phone, the firewall may ask: allow private networks only.
 3. New Apple TV? Switch it on, press Find Apple TVs and Add, and type the code the TV shows. Later you
    find this at the top right of Stremio: click "This PC", then "Apple TV settings".
 
@@ -58,6 +58,8 @@ YOUR PHONE AS THE REMOTE
 - Everyone can connect their own phone, and all phones control the video of this PC. For another PC,
   scan the code in the app on that PC.
 - To disconnect a phone, press Remove next to it.
+- After every start of the app, a phone can only connect once a TV was picked on the PC. Until then the
+  app stays off your network.
 - The phone can't connect? Check that it is on the same Wi-Fi, not a guest network, and that Windows
   allows the app on private networks. If it stops working after your router restarts, scan again.
 

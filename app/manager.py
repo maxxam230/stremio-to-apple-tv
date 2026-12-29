@@ -53,6 +53,7 @@ class Manager:
         self.stremio = "off"
         self.windows, self.seen_window = 0, False
         self.open_window = lambda: None  # main puts the real one here
+        self.on_network, self.joining = asyncio.Event(), asyncio.Lock()
         self.began, self.closing = time.monotonic(), False
         self.console = Console()
         self.found = {}  # identifier -> device, from the last search
@@ -65,10 +66,24 @@ class Manager:
         for p in self.players:
             self.watch(p)
 
+    async def join_network(self):
+        """Let the TV and phones reach this app, and look for them. main puts the real one here."""
+
+    async def use_network(self):
+        """Someone wants to use a TV or a phone. Until then the app only talks to this PC, so that Windows doesn't ask
+        about the network when nothing goes to a TV. After that it stays on the network until it closes."""
+        async with self.joining:
+            if not self.on_network.is_set():
+                await self.join_network()
+                self.on_network.set()
+
     def watch(self, player):
         """Follow VLC on this Apple TV for as long as the app is open."""
+        async def follow_vlc():
+            await self.on_network.wait()
+            await player.vlc.watch()
         player.vlc.on_change = self.follower.poke.set
-        self.watchers[player] = asyncio.create_task(player.vlc.watch())
+        self.watchers[player] = asyncio.create_task(follow_vlc())
 
     def player(self, id):
         """The Apple TV with this id, or None."""
@@ -142,6 +157,8 @@ class Manager:
     def needs_window(self):
         """Why our own window has to open by itself, or nothing."""
         f = self.follower
+        if f.away:
+            return ""  # Stremio was closed, so everything is about to close
         if not self.players:
             return "tvs"
         if f.state in ("restart", "failed", "unsupported", "missing", "closed"):

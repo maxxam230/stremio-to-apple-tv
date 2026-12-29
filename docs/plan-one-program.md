@@ -150,7 +150,6 @@ Checked in the code of 1.2.2.
 **Subtitles inside the video file:** Stremio's menu doesn't show them during a video on the TV, because `bridge.js` only passes on audio tracks. Our window can't choose them now either, so nothing gets lost: they stay for the TV remote. The size, colour and place of subtitles in Stremio's menu also do nothing on the TV. Say both in `README.txt`.
 
 - [x] Before taking our own controls away, check in the real Stremio with the stand-in for VLC that its menus really change the audio track, the subtitles, "off" and the timing.
-
 ### Build
 
 - [x] **`panel.js`**, a new file next to `bridge.js`, also in `build.py`. It is separate, so that an error in it can't stop the video. It sits in a shadow root, only adds its own layer and never changes Stremio's elements.
@@ -174,6 +173,8 @@ Checked in the code of 1.2.2.
 **How it went:** all tests OK, and `measure.py` as before. Tried in the real Stremio with the stand-in for VLC: the switch on every page and in the player, clicks, the space bar, arrows and Escape, Stremio's menus over our screen, Continue after a stop on the TV, full screen, a small window, minimizing, and closing with "quit on close" on and off. Not tried: Stremio zoomed in. From closing Stremio to the end of the app takes about 3 seconds. The page of the phone looks the same as before in every view. Not tried: a real update of Stremio. That the app waits for its installer is only tested with a stand-in.
 
 **Decided while building:** an update only opens our window in the first 20 seconds, because later someone may be watching on the PC. After that, the switch has a dot.
+
+**Asked for by the owner on 30 December 2026:** the app stays off the home network until someone picks a TV, looks for one or connects a phone, so that nobody who just watches on the PC is asked for it. The controls in Stremio are there from the start, because the TV is picked with them.
 
 **Told by the owner:** with two phones and the laptop, VLC on the TV sometimes closed. It was not found: 22 rounds with two phones and a laptop on the stand-in, about 2,000 presses on this version and on 1.2.2, never closed VLC by themselves. The log now says who pressed what, and what VLC was asked last before it closed.
 
@@ -210,7 +211,7 @@ The owner doesn't want a second icon. Stremio can't load our controls by itself,
 
 - [ ] The installer asks, with yes as the standard: "Show the TV controls when you open Stremio?" Then the app changes the target of Stremio's own shortcuts, in the Start menu and on the desktop, to itself. Name and picture stay the same. The question can be answered again in the settings.
 - [ ] First save where Stremio really is and what each shortcut said. The app needs the first to open Stremio, and the second to put everything back. Only change shortcuts that point to Stremio, and only for this user.
-- [ ] **Speed.** The app now also opens when someone just watches on the PC. Open Stremio first, before anything else, and measure from the click to Stremio's window, with and without the app. One .exe unpacks itself at every start, which costs time. If the difference is more than a second, tell the owner before going on: an app that is installed as a folder starts faster, but then updates have to work in another way.
+- [ ] **Speed.** The app now also opens when someone just watches on the PC. Open Stremio first, before anything else, and measure from the click to Stremio's window, with and without the app. One .exe unpacks itself at every start, which costs time. If the difference is more than a second, tell the owner before going on: an app that is installed as a folder starts faster, but then updates have to work in another way. **Measured on 30 December 2026** on the laptop of the owner, four times each, from the click to the window of Stremio: Stremio alone 0.2 s, through the app as one .exe 1.9 s, through the app as a folder 0.8 s. That is more than a second for one .exe, so the owner decides.
 - [ ] **After an update of Stremio** its shortcuts probably point to Stremio again: its installer is made with Inno Setup too, installs for this user and [makes two shortcuts](https://addremoveprograms.com/application/stremio/). So the app looks at every start, and again when Stremio has restarted, and changes them back. If an update came at another moment, Stremio opens without our controls one time. Our own icon then puts it right.
 - [ ] **Taskbar.** A pinned icon is a shortcut of its own that Windows guards. Try if it can be changed safely, and whether Stremio's window still belongs to that icon. If not, the app says once: unpin Stremio, and pin it again from the Start menu.
 - [ ] **Stremio opens in another way**, through a `stremio://` link or its .exe: then it opens without our controls and plays on the PC. When Stremio is already open with our controls, a link should just go there. Leave the link type alone at first: `installed()` in `follow.py` reads it to find Stremio.
