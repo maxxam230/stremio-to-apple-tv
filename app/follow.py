@@ -96,6 +96,7 @@ class Session:
     length: int = 0
     tracks: list | None = None  # audio tracks, once Stremio's server has found them
     audio: str = ""
+    why: str = ""  # why it is over: ended, tv (someone stopped it there) or app
 
 
 class Follower:
@@ -106,7 +107,9 @@ class Follower:
         self.manager = manager
         self.ws = None
         self.on = False  # connected to Stremio's page
-        self.state = "closed"  # shown in the window
+        self.state = "closed"  # on, or why not: closed, restart, starting, failed, unsupported, cut (closed during a video) or reconnecting
+        self.dropped = 0.0  # when the link was lost
+        self.moving = False  # another Apple TV was chosen during a video
         self.answers, self.count = {}, 0
         self.launched = 0.0
         self.closing = False
@@ -142,7 +145,7 @@ class Follower:
             await self.js("window.__tv && window.__tv.state({on: true, id: null, move: true})")
             return
         if self.session and before:
-            at = before.place()
+            at, self.moving = before.place(), id != "pc"
             await before.halt()
             player = self.target_player()
             if player:  # go on there
@@ -193,21 +196,44 @@ class Follower:
             except Exception as e:
                 log("lost the connection:", e or type(e).__name__)
             if self.on:
-                self.on = False
-                log("closed")
-                if self.player and self.session:
-                    await self.player.halt()
-                self.clear()
-            if not self.closing and tries % 3 == 0:
-                waiting = time.monotonic() - self.launched < 30 and self.launched
-                open_now = await asyncio.to_thread(running)
-                self.state = "starting" if waiting else "restart" if open_now else "closed"
-                if self.launched and not waiting:
-                    if open_now:
-                        self.state = "unsupported"
-                    self.launched = 0.0 if not open_now else self.launched
+                self.on, self.dropped = False, time.monotonic()
+                log("the link is gone")
+            if not self.closing and (self.session or tries % 3 == 0):
+                await self.look()
             tries += 1
             await asyncio.sleep(1)
+
+    async def look(self):
+        """Find out what Stremio does while there is no link."""
+        open_now = await asyncio.to_thread(running)
+        if self.session:  # the TV plays on for a moment, because the link may come back
+            if open_now and time.monotonic() - self.dropped < 10:
+                self.state = "reconnecting"
+                return
+            await self.let_go()
+            self.state = "restart" if open_now else "cut"
+        elif self.launched and time.monotonic() - self.launched < 30:
+            self.state = "starting"
+        elif open_now:
+            self.state = "failed" if self.launched else "restart"
+        elif self.state != "cut" or self.launched:
+            self.state, self.launched = "closed", 0.0
+
+    async def let_go(self):
+        """The video isn't Stremio's any more, so it closes on the TV."""
+        player = self.player
+        self.clear()
+        await player.halt()
+
+    async def linked(self):
+        """There is a link with Stremio's page, for the first time or again."""
+        self.on, self.state, self.launched = True, "on", 0.0
+        log("connected, what you play goes to the TV")
+        s = self.session
+        if s and await self.js("window.__tv && window.__tv.load ? window.__tv.load.id : null") != s.id:
+            await self.let_go()
+        elif s and s.stage == "choosing":  # that was interrupted
+            self.show(s.at)
 
     async def find_page(self):
         port = self.config.get("stremio_port")
@@ -277,8 +303,7 @@ class Follower:
                 self.state = "unsupported"
                 log("this version can't be followed, use the cast button")
                 return
-            self.on, self.state, self.launched = True, "on", 0.0
-            log("connected, what you play goes to the TV")
+            await self.linked()
             await asyncio.gather(self.tell_loop(), self.info_loop())
         except asyncio.CancelledError:
             raise
@@ -307,14 +332,15 @@ class Follower:
             if p.vlc.lost:
                 s.at = p.place()
             if s.stage != "choosing" and does in ("playing", "paused"):
-                s.stage, s.paused, s.at = "playing", does == "paused", p.place()
+                s.stage, s.paused, s.at, self.moving = "playing", does == "paused", p.place(), False
             elif s.stage == "loading" and does == "stopped":
-                s.stage, s.paused = "over", True  # it could not start
+                s.stage, s.paused, self.moving = "over", True, False  # it could not start
             elif s.stage == "playing" and does == "stopped" and not p.stopping:
                 s.stage, s.paused = "over", True
                 length = p.length()
                 ended = p.vlc.why in ("ended", "tv") and length > 0 and length - s.at < 15000
                 log("the video ended" if ended else "the video was stopped" if p.vlc.why == "app" else "the video was stopped on the TV")
+                s.why = "ended" if ended else "app" if p.vlc.why == "app" else "tv"
                 p.forget()
             state.update(time=round(s.at), duration=round(p.length() or s.length), paused=s.paused, ended=ended, tracks=s.tracks,
                          loading=does == "loading" and s.stage != "choosing" and not s.paused)
@@ -351,24 +377,28 @@ class Follower:
     # -- what Stremio does -----------------------------------------------------
     def show(self, at):
         s = self.session
-        s.stage, s.at = "loading", at
+        s.stage, s.at, s.why = "loading", at, ""
         self.player.hold = s.paused
         self.player.open(Video(s.video, *self.subs, s.audio), at)
 
     async def hear(self, m):
         kind, s, p = m["type"], self.session, self.player
+        # While Stremio still chooses, it also pauses and plays by itself.
+        source = "stremio" if not s or s.stage == "choosing" else "laptop"
         try:
             if kind == "load":
                 await self.load(m)
             elif not s or not p:
                 return
             elif kind == "stop" and m["id"] == s.id:
+                if source == "laptop":
+                    self.manager.controls.took_over()
                 self.clear()
                 p.stop()  # waits a moment, because the next episode may follow
             elif kind == "pause":
-                await self.manager.controls.do("pause" if m["value"] else "play")
+                await self.manager.controls.do("pause" if m["value"] else "play", source=source)
             elif kind in ("seek", "skip"):
-                await self.manager.controls.do(kind, m["to" if kind == "seek" else "by"])
+                await self.manager.controls.do(kind, m["to" if kind == "seek" else "by"], source=source)
             elif kind == "volume":
                 await self.manager.controls.do("volume_up" if m["up"] else "volume_down")
             elif kind == "audio":
@@ -483,7 +513,8 @@ class Follower:
             self.show(s.at)
 
     async def halt(self):
-        self.session.stage, self.session.paused = "over", True
+        s = self.session
+        s.stage, s.paused, s.why = "over", True, "app"
         self.poke.set()
         await self.player.halt()
 

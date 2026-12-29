@@ -1,18 +1,22 @@
-"""Updates: looks on the app's own GitHub page for a newer version when the app opens.
+"""Updates: looks on the app's own GitHub page for a newer version when the app opens, and every hour after that.
 
 Nothing is downloaded before the user says yes. The file is only used when its size and SHA-256 are
 the ones that GitHub lists for it. The version before stays next to it as "... (previous).exe".
 """
+import asyncio
 import hashlib
 import os
 import re
 import ssl
 import subprocess
 import sys
+from asyncio import sleep
 from pathlib import Path
 
 import aiohttp
 
+import base
+from base import log
 from version import REPO, VERSION
 
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -117,3 +121,80 @@ def restart(program):
 
 def program():
     return Path(sys.executable) if getattr(sys, "frozen", False) else None
+
+
+def reason(e):
+    """Why GitHub could not be reached, in plain words."""
+    if isinstance(e, aiohttp.ClientResponseError):
+        return "it gets too many questions now, try again in an hour" if e.status in (403, 429) else "it has a problem"
+    if isinstance(e, asyncio.TimeoutError):
+        return "it takes too long"
+    if isinstance(e, (aiohttp.ClientConnectionError, OSError)):
+        return "is there internet?"
+    return "it gave a strange answer"
+
+
+class Updates:
+    """Looks for a newer version and installs it."""
+
+    def __init__(self, session, is_playing, stop_video, start):
+        self.session, self.is_playing, self.stop_video, self.start = session, is_playing, stop_video, start
+        self.newer = None  # the newer version, as read_release gives it
+        self.progress = None  # how much of it is downloaded, from 0 to 1
+
+    def status(self):
+        n = self.newer
+        return {"version": VERSION, "updating": self.progress,
+                "update": n and {"version": n["version"], "notes": n["notes"], "ignored": base.CONFIG.get("ignored_update") == n["version"]}}
+
+    async def look(self):
+        """Look now. Always gives an answer in words."""
+        try:
+            self.newer = await check(self.session)
+            text = f"Version {self.newer['version']} is ready" if self.newer else "You have the newest version"
+        except Exception as e:
+            text = f"Could not reach GitHub: {reason(e)}"
+        log(f"version {VERSION}.", text)
+        return {"text": text}
+
+    async def watch(self):
+        """At the start, soon again if that fails, and every hour. GitHub allows 60 questions an hour."""
+        soon = [60, 300, 900]
+        while True:
+            failed = (await self.look())["text"].startswith("Could not")
+            soon = soon if failed else []
+            await sleep(soon.pop(0) if soon else 3600)
+
+    async def ignore(self):
+        if self.newer:
+            base.CONFIG["ignored_update"] = self.newer["version"]
+            base.save_config()
+
+    async def install(self, stop=False):
+        """Download the newer version, put it in place of this one and start it."""
+        exe = program()
+        if self.newer is None or self.progress is not None:
+            return
+        if exe is None:
+            raise RuntimeError("only the .exe can update itself")
+        if self.is_playing() and not stop:
+            raise RuntimeError("Stop the video first")
+        self.progress = 0
+
+        def progress(part):
+            self.progress = round(part, 2)
+        try:
+            if self.is_playing():
+                await self.stop_video()
+            await download(self.session, self.newer, places(exe)[2], progress)
+            if self.is_playing():
+                raise RuntimeError("Stop the video first, then try again")
+            new = swap(exe)
+        except PermissionError:
+            self.progress = None
+            raise RuntimeError("Windows does not let the app change its own folder. Move the app to another folder, such as Documents")
+        except BaseException:
+            self.progress = None
+            raise
+        log(f"updated to {self.newer['version']}, starting it")
+        await self.start(new)

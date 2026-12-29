@@ -25,7 +25,7 @@ async def until(true, seconds=12, what=""):
     end = time.monotonic() + seconds
     while not true():
         if time.monotonic() > end:
-            raise AssertionError(what or "it took too long")
+            raise AssertionError(what() if callable(what) else what or "it took too long")
         await asyncio.sleep(0.02)
 
 
@@ -34,7 +34,7 @@ class Stage:
         self.vlc, self.runners, self.jobs, self.changes = FakeVlc(**vlc), [], [], []
         self.said = {}  # what the app last told Stremio's page
         self.ended = 0  # how often it said that the video ended
-        self.subs, self.number = None, 0
+        self.subs, self.number, self.on_page = None, 0, None
 
     async def serve(self, app):
         runner = web.AppRunner(app, shutdown_timeout=0.1)
@@ -100,6 +100,14 @@ class Stage:
         async with self.session.post(f"http://{HERE}:{base.PORT}/controls/do", json={"do": do, **more}) as r:
             return await r.json(content_type=None) if r.status != 409 else {"error": "nothing plays"}
 
+    async def manage(self, do, **more):
+        async with self.session.post(f"http://{HERE}:{base.PORT}/manage", json={"do": do, **more}) as r:
+            return await r.json()
+
+    @property
+    def message(self):
+        return self.manager.message()
+
     @property
     def now(self):
         return self.manager.status()["now"] or {"state": "stopped", "time": 0}
@@ -123,6 +131,8 @@ class Stage:
                 said = json.loads(re.sub(r"(?<=[{ ])(\w+):", r'"\1":', code[code.index(".state(") + 7:-1]))
                 self.ended += bool(said.get("ended"))
                 self.said = said
+            elif "load.id" in code:
+                return self.on_page
             elif ".info()" in code:
                 return json.dumps({"id": self.number, "chosen": True, "settled": True, "subs": self.subs, "name": "A film"})
         self.follower.js, self.follower.on, self.follower.state = js, True, "on"

@@ -174,7 +174,7 @@ class Phones:
                 c = now["choices"]
                 now["choices"] = {**c, "sub": c["sub"] and short(c["sub"]),
                                   "subs": [{"id": short(t["id"]), "lang": t["lang"], "label": base.without_links(t["label"]), "origin": base.without_links(t["origin"])} for t in c["subs"]]}
-        return {"phone": True, "stremio": full["stremio"], "target": full["target"], "now": now, "note": full["note"], "version": full["version"], "updating": None, "update": None,
+        return {"phone": True, "message": self.manager.message(phone=True), "target": full["target"], "now": now, "version": full["version"], "updating": None, "update": None,
                 "found": [], "phones": [], "tvs": full["tvs"]}
 
     def command(self, body):

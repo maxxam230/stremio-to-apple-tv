@@ -26,6 +26,8 @@ from keys import StremioKeys
 from manager import Manager, watch_for_vlc
 from server import make_app
 
+NAME = "Stremio to Apple TV"  # the window's title ends with this
+
 
 async def serve(ready):
     async with aiohttp.ClientSession() as session:
@@ -39,7 +41,7 @@ async def serve(ready):
             ready()
         ssdp, joining = await start_ssdp(manager.players)
         vlc_watch = await watch_for_vlc()
-        keep = [joining, vlc_watch, asyncio.create_task(manager.phones.announce(vlc_watch[0])), asyncio.create_task(watch_stremio(manager, ssdp)), asyncio.create_task(manager.follower.run()), asyncio.create_task(manager.keep_ready()), asyncio.create_task(manager.look_for_update())]
+        keep = [joining, vlc_watch, asyncio.create_task(manager.phones.announce(vlc_watch[0])), asyncio.create_task(watch_stremio(manager, ssdp)), asyncio.create_task(manager.follower.run()), asyncio.create_task(manager.keep_ready()), asyncio.create_task(manager.updates.watch())]
         if sys.platform == "win32":
             StremioKeys(manager, asyncio.get_running_loop()).start()
 
@@ -70,6 +72,39 @@ def open_window():
             subprocess.Popen([str(edge), f"--app={home}", shape, "--no-first-run"])
             return
     webbrowser.open(home)
+
+
+def show_window():
+    """Bring the window that is already open to the front. Returns False when it isn't found."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user32, found = ctypes.WinDLL("user32"), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(window, _):
+        title = ctypes.create_unicode_buffer(500)
+        user32.GetWindowTextW(window, title, 500)
+        if user32.IsWindowVisible(window) and title.value.endswith(NAME):
+            found.append(window)
+        return True
+    user32.EnumWindows(look, 0)
+    if not found:
+        return False
+    if user32.IsIconic(wintypes.HWND(found[0])):
+        user32.ShowWindow(wintypes.HWND(found[0]), 9)  # restore
+    user32.SetForegroundWindow(wintypes.HWND(found[0]))
+    return True
+
+
+def look_again():
+    """Ask the app that is already open to look for an update."""
+    ask = urllib.request.Request(f"http://127.0.0.1:{base.PORT}/manage", b'{"do": "look"}', {"Content-Type": "application/json"})
+    try:
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=2).close()
+    except (OSError, ValueError, http.client.HTTPException):
+        pass  # it goes on by itself
 
 
 def message(text):
@@ -135,7 +170,8 @@ def main():
         return message("Other programs on this PC use the ports that this app needs (8787 to 8791). Close them and try again.")
     base.PORT = port
     if already_open:
-        return open_window()
+        look_again()
+        return show_window() or open_window()
     if update.program():
         update.places(update.program())[2].unlink(missing_ok=True)  # of an update that was interrupted
         if "--updated" in sys.argv:

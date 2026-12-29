@@ -12,6 +12,7 @@ import base
 import media
 import phone
 from base import log, own_addresses, resource, without_links
+from controls import LaptopWins
 from dlna import ACTIONS, SERVICE, XML, act, device_xml, scpd_xml
 
 
@@ -105,11 +106,14 @@ def make_app(manager):
         if player is None:
             raise web.HTTPConflict()
         try:
-            await manager.controls.do(body.get("do"), next((body[k] for k in ("by", "to", "value") if k in body), None), player)
+            await manager.controls.do(body.get("do"), next((body[k] for k in ("by", "to", "value") if k in body), None), player,
+                                      source="phone" if "key" in request.match_info else "laptop")
+        except LaptopWins as e:
+            return web.json_response({"error": str(e), "time": int(player.place())}, status=409)
         except Exception as e:
             log("Controls:", e or type(e).__name__)
-            return web.json_response({"error": without_links(e)}, status=502)
-        return web.json_response({})
+            return web.json_response({"error": without_links(e), "time": int(player.place())}, status=502)
+        return web.json_response({"time": int(player.place())})
 
     async def window_open(request):
         """The window keeps this request open for as long as it exists."""
@@ -157,8 +161,8 @@ def make_app(manager):
     async def manage(request):
         body = await request.json()
         do = {"scan": manager.scan, "pair": manager.pair, "code": manager.code, "cancel": manager.cancel, "remove": manager.remove,
-              "stremio": manager.follower.launch, "target": manager.follower.choose,
-              "update": manager.update, "ignore_update": manager.ignore_update, "resize": manager.resize,
+              "stremio": manager.follower.launch, "retry": manager.retry, "close_other": manager.close_other, "target": manager.follower.choose,
+              "update": manager.updates.install, "ignore_update": manager.updates.ignore, "look": manager.updates.look, "resize": manager.resize,
               "invite": manager.phones.invite, "cancel_invite": manager.phones.cancel_invite, "remove_phone": manager.phones.remove}.get(body.pop("do", None))
         if do is None:
             raise web.HTTPNotFound()

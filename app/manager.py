@@ -1,7 +1,6 @@
 """Everything the app has: the Apple TVs, the phones, Stremio and updates."""
 import asyncio
 import os
-import time
 import uuid
 
 import aiohttp
@@ -17,7 +16,7 @@ from base import RECENT, log
 from controls import Controls
 from follow import Follower
 from player import Player
-from version import VERSION
+from situation import Facts, message
 from vlc import Vlc
 
 
@@ -55,7 +54,7 @@ class Manager:
         self.controls = Controls(self)
         self.phones = phone.Phones(self)
         self.watchers = {}
-        self.newer, self.updating = None, None  # a newer version, and how much of it is downloaded (0 to 1)
+        self.updates = update.Updates(session, self.is_playing, lambda: self.controls.do("stop"), self.restart)
         for p in self.players:
             self.watch(p)
 
@@ -64,52 +63,18 @@ class Manager:
         self.watchers[player] = asyncio.create_task(player.vlc.watch())
 
     def is_playing(self):
-        return self.follower.session is not None or any(p.state() != "stopped" for p in self.players)
-
-    async def look_for_update(self):
-        try:
-            self.newer = await update.check(self.session)
-            log(f"version {VERSION},", f"{self.newer['version']} is ready to download" if self.newer else "the newest one")
-        except Exception as e:
-            log(f"version {VERSION}, could not look for a newer one:", e or type(e).__name__)
+        s = self.follower.session
+        return bool(s and s.stage != "over") or any(p.state() != "stopped" for p in self.players)
 
     async def resize(self, width, height, big):
         """Remember the size of the window."""
         base.CONFIG["window"] = {**base.CONFIG.get("window", {}), "big": bool(big), **({} if big else {"width": max(420, min(int(width), 8000)), "height": max(560, min(int(height), 8000))})}
         base.save_config()
 
-    async def ignore_update(self):
-        if self.newer:
-            base.CONFIG["ignored_update"] = self.newer["version"]
-            base.save_config()
-
-    async def update(self):
-        """Download the newer version, put it in place of this one and start it."""
-        program = update.program()
-        if self.newer is None or self.updating is not None:
-            return
-        if program is None:
-            raise RuntimeError("only the .exe can update itself")
-        if self.is_playing():
-            raise RuntimeError("Stop the video first")
-        self.updating = 0
-
-        def progress(part):
-            self.updating = round(part, 2)
-        try:
-            await update.download(self.session, self.newer, update.places(program)[2], progress)
-            if self.is_playing():
-                raise RuntimeError("Stop the video first, then try again")
-            new = update.swap(program)
-        except PermissionError:
-            self.updating = None
-            raise RuntimeError("Windows does not let the app change its own folder. Move the app to another folder, such as Documents")
-        except BaseException:
-            self.updating = None
-            raise
-        log(f"updated to {self.newer['version']}, starting it")
+    async def restart(self, program):
+        """Go on as this newer version."""
         await self.release(home=False)
-        update.restart(new)
+        update.restart(program)
         asyncio.get_running_loop().call_later(0.5, os._exit, 0)
 
     async def keep_ready(self):
@@ -120,8 +85,34 @@ class Manager:
             if player and player.remote.paired and not player.remote.atv:
                 try:
                     await player.remote.connect()
+                    if player.trouble == "unreachable":
+                        await self.warm_up(player)
                 except Exception:
                     pass  # it is probably switched off
+
+    def message(self, phone=False):
+        """What is going on, in words. Phones get the same, without what only the PC can do."""
+        f, s = self.follower, self.follower.session
+        cast = next((p for p in self.players if p.state() != "stopped"), None) if not s else None
+        player = f.player if s else cast or f.target_player()
+        facts = Facts(tvs=bool(self.players), stremio=f.state, cast=cast is not None, moving=f.moving, why=s.why if s else "")
+        if player:
+            facts.name, facts.paired, facts.vlc_open, facts.state = player.name, player.remote.paired, player.vlc.connected, player.state()
+            facts.trouble, facts.detail, facts.other = player.trouble, player.detail, player.vlc.has_video and not player.vlc.ours
+        return message(facts, phone)
+
+    async def retry(self):
+        """Try to reach the Apple TV again, and go on with the video if there was one."""
+        if self.follower.session:
+            await self.controls.do("play")
+        elif self.follower.target_player():
+            await self.warm_up(self.follower.target_player())
+
+    async def close_other(self):
+        """Close a video in VLC that came from somewhere else."""
+        for p in self.players:
+            if p.vlc.has_video and not p.vlc.ours:
+                await p.halt()
 
     def status(self):
         added = {p.tv["identifier"] for p in self.players}
@@ -135,20 +126,17 @@ class Manager:
             ours = follower.session is not None and follower.player is playing
             now = {"tv": playing.tv["id"], "name": playing.name, "state": playing.state(), "time": int(playing.place()), "duration": int(playing.length()),
                    "volume": playing.remote.paired, "ours": ours, "info": follower.info if ours else {"name": playing.vlc.title}, "reload": bool(playing.wanted),
-                   "activity": playing.activity[0] if time.monotonic() - playing.activity[1] < 8 else "",
                    "loaded": round(playing.source.loaded(), 2) if playing.source and playing.wanted and not playing.burned else 0,
                    "choices": follower.choices() if ours else None}
         return {
-            "stremio": follower.state,
+            "message": self.message(),
             "cast": self.stremio,
             "target": follower.target,
             "now": now,
             "tvs": [{"id": p.tv["id"], "name": p.name, "paired": p.remote.paired, "vlc": p.vlc.status()} for p in self.players],
             "found": [{"identifier": i, "name": d.name, "version": d.device_info.version, "address": str(d.address), "added": i in added} for i, d in self.found.items()],
-            "version": VERSION, "updating": self.updating,
-            "update": self.newer and {"version": self.newer["version"], "notes": self.newer["notes"], "ignored": base.CONFIG.get("ignored_update") == self.newer["version"]},
+            **self.updates.status(),
             "phones": [{"id": p["id"], "name": p["name"]} for p in self.phones.paired],
-            "note": max(self.players, key=lambda p: p.started).note if self.players else ("", False),
             "log": list(RECENT),
         }
 
@@ -248,8 +236,6 @@ class Manager:
         """Open VLC on the chosen Apple TV, so that a video starts right away."""
         if player is self.follower.target_player() and player.remote.paired and not player.is_preparing:
             ready = await player.prepare()
-            if not player.is_preparing and not player.note[1]:
-                player.say("")
             player.log("ready" if ready else "VLC can't be reached yet")
 
     async def release(self, home=True):

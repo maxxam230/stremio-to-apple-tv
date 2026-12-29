@@ -15,6 +15,7 @@ from aiohttp import web
 import logging
 logging.disable(logging.CRITICAL)
 import base  # noqa: E402
+import controls  # noqa: E402
 import main  # noqa: E402
 import manager  # noqa: E402
 import media  # noqa: E402
@@ -95,6 +96,98 @@ class Files(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(OSError):
             update.swap(self.main)  # nothing was downloaded
         self.assertEqual(self.main.read_bytes(), b"old")
+
+
+class LookForUpdates(unittest.IsolatedAsyncioTestCase):
+    """With a stand-in for GitHub."""
+
+    async def asyncSetUp(self):
+        self.answer, self.asked = release(), 0
+
+        async def latest(_request):
+            self.asked += 1
+            if isinstance(self.answer, int):
+                return web.Response(status=self.answer)
+            return web.json_response(self.answer)
+        app = web.Application()
+        app.router.add_get("/latest", latest)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        self.session = aiohttp.ClientSession()
+        self.addAsyncCleanup(self.session.close)
+        for change in (mock.patch.object(update, "LATEST", f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}/latest"), mock.patch.object(update, "tls", lambda: False),
+                       mock.patch.object(base, "CONFIG", {"tvs": []}), mock.patch.object(base, "save_config", lambda: None)):
+            change.start()
+            self.addCleanup(change.stop)
+        self.playing, self.done = False, []
+        self.updates = update.Updates(self.session, lambda: self.playing, self.stop_video, self.restart)
+
+    async def stop_video(self):
+        self.done.append("stop")
+        self.playing = False
+
+    async def restart(self, _program):
+        self.done.append("restart")
+
+    async def test_every_answer(self):
+        for answer, text in ((release(), "Version 99.0.0 is ready"), (release("v0.0.1"), "You have the newest version"), (release(size=1, digest=""), "You have the newest version"),
+                             (404, "You have the newest version"), (403, "Could not reach GitHub: it gets too many questions now, try again in an hour"), (500, "Could not reach GitHub: it has a problem")):
+            self.answer = answer
+            self.assertEqual(await self.updates.look(), {"text": text})
+
+    async def test_no_answer(self):
+        with mock.patch.object(update, "LATEST", "http://127.0.0.1:1/latest"):
+            self.assertEqual(await self.updates.look(), {"text": "Could not reach GitHub: is there internet?"})
+
+    async def test_a_failed_look_keeps_what_was_found(self):
+        await self.updates.look()
+        self.answer = 500
+        await self.updates.look()
+        self.assertEqual(self.updates.status()["update"]["version"], "99.0.0")
+
+    async def test_when_it_looks_again(self):
+        waits = []
+
+        async def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 5:
+                self.answer = release()
+            if len(waits) == 6:
+                raise asyncio.CancelledError
+        self.answer = 500
+        with mock.patch.object(update, "sleep", sleep), self.assertRaises(asyncio.CancelledError):
+            await self.updates.watch()
+        self.assertEqual(waits, [60, 300, 900, 3600, 3600, 3600])
+
+    async def test_an_ignored_one_is_still_found(self):
+        await self.updates.look()
+        await self.updates.ignore()
+        self.assertTrue(self.updates.status()["update"]["ignored"])
+        self.assertEqual(await self.updates.look(), {"text": "Version 99.0.0 is ready"})
+
+    async def test_during_a_video(self):
+        await self.updates.look()
+        self.playing = True
+
+        async def download(*_args):
+            self.done.append("download")
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder) / update.FILE
+            with mock.patch.object(update, "program", lambda: program), mock.patch.object(update, "download", download), mock.patch.object(update, "swap", lambda p: p):
+                with self.assertRaisesRegex(RuntimeError, "Stop the video first"):
+                    await self.updates.install()
+                self.assertEqual(self.done, [])
+                await self.updates.install(stop=True)
+        self.assertEqual(self.done, ["stop", "download", "restart"])
+
+    async def test_only_the_exe_can_update(self):
+        await self.updates.look()
+        with self.assertRaisesRegex(RuntimeError, "only the .exe"):
+            await self.updates.install()
+        self.assertIsNone(self.updates.status()["updating"])
 
 
 class Hosts(unittest.TestCase):
@@ -295,6 +388,19 @@ class Phone(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("log", seen)
         with mock.patch.object(self.manager.follower, "choices", lambda: full["now"]["choices"]):
             self.assertEqual(self.manager.phones.command({"do": "subs", "value": seen["now"]["choices"]["sub"]})["value"], secret)
+
+    async def test_the_laptop_wins(self):
+        _, key = await self.pair()
+
+        async def no(*_args, **more):
+            self.assertEqual(more["source"], "phone")
+            raise controls.LaptopWins
+        tv = player.Player(self.session, {"id": "x", "name": "TV", "identifier": "i", "address": "127.0.0.1"})
+        self.manager.players.append(tv)
+        with mock.patch.object(self.manager.controls, "do", no):
+            async with self.session.post(f"{self.home}/phone/{key}/controls/do", json={"do": "pause"}) as r:
+                said = await r.json()
+        self.assertEqual((r.status, said["error"], said["time"]), (409, "The laptop is in control", 0))
 
     async def test_a_phone_does_not_keep_the_app_open(self):
         _, key = await self.pair()

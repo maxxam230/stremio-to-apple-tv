@@ -6,7 +6,7 @@ import time
 import aiohttp
 
 import base
-from base import clock, log
+from base import log
 
 
 class Vlc:
@@ -19,6 +19,8 @@ class Vlc:
     places = {}  # Bonjour name -> (host, port), shared by all Apple TVs
     CLOSING = 1.5  # seconds that VLC needs to close its player. A video sent sooner has sound but no picture.
 
+    LATE = 0.7  # seconds that an answer can be behind after a pause or play
+
     def __init__(self, session, remote, tv):
         self.session, self.remote, self.tv = session, remote, tv
         self.ws = None
@@ -27,6 +29,7 @@ class Vlc:
         self.heard = 0.0  # when VLC last answered. It only answers while it has a video.
         self.sent = {}  # what this PC asked for, and when
         self.aim = self.left = 0
+        self.ignored = False  # whether it said "pause" when that seemed to be a late answer
         self.seeker = None
         self.on_change = lambda: None
         self.on_quit = lambda: None  # VLC closed right after something that this PC asked for
@@ -37,7 +40,6 @@ class Vlc:
         self.was = "idle"  # the phase before it became idle
         self.time, self.stamp = 0, 0.0
         self.started = asyncio.Event()
-        self.on_remote = lambda text: None  # something was done with the TV remote
         self.reset()
 
     def reset(self):
@@ -178,7 +180,7 @@ class Vlc:
         left = self.remaining()
         self.turn("idle", "ended" if why == "tv" and left is not None and left < 15000 else why)
 
-    def asked(self, *kinds, within=2.5):
+    def asked(self, *kinds, within):
         """Whether this PC asked for this itself, just now."""
         return any(time.monotonic() - self.sent.get(k, -99) < within for k in kinds)
 
@@ -191,12 +193,7 @@ class Vlc:
         if media.get("title"):
             self.title = str(media["title"])
         if kind == "ended":
-            ours = self.phase == "closing" or self.asked("ended", within=5)
-            followed = self.has_video and not ours
-            self.gone("app" if ours else "tv")
-            if followed:
-                self.on_remote("The video ended" if self.why == "ended" else "Stopped with the TV remote")
-            return
+            return self.gone("app" if self.phase == "closing" or self.asked("ended", within=5) else "tv")
         if self.phase == "closing":
             return  # only the end counts now
         at, before = m.get("currentTime"), self.phase
@@ -207,21 +204,22 @@ class Vlc:
                 if since < 15 and abs(at - self.left - since * 1000) < 4000 and abs(self.aim - self.left) > 5000:
                     pass  # VLC is still loading the place to skip to
                 else:
-                    if abs(jump) > 5000 and before in ("playing", "paused") and not (since < 15 and abs(at - self.aim) < 12000):
-                        self.on_remote(f"Skipped to {clock(at)} with the TV remote")
                     self.mark(at)
             elif abs(jump) < 3000:
                 self.mark(at)
+        ordered = max(("play", "pause"), key=lambda k: self.sent.get(k, -99))
+        late = self.asked(ordered, within=self.LATE)
         if kind in ("play", "playing"):
+            if late and ordered == "pause" and before == "paused":
+                return
+            self.ignored = False
             self.turn("playing")
-            if kind == "play" and before == "paused" and not self.asked("play", "seekTo"):
-                self.on_remote("Resumed with the TV remote")
         elif kind == "pause" and before != "opening":
-            self.turn("paused")
-            if before in ("playing", "loading") and not self.asked("pause", "seekTo"):
-                self.on_remote("Paused with the TV remote")
+            self.ignored = late and ordered == "play" and before == "playing"
+            if not self.ignored:
+                self.turn("paused")
         elif not kind and before == "playing":
-            self.turn("loading")
+            self.turn("paused" if self.ignored and not late else "loading" if not self.ignored else before)
         elif not kind and before == "idle":  # paused before this PC connected
             self.turn("paused")
         if self.has_video and self.duration:

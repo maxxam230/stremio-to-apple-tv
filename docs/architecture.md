@@ -44,6 +44,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `vlc.py` | VLC's websocket | `Vlc`: `turn`, `connect`, `receive`, `watch`, `clear`, `seek`, `gather` |
 | `appletv.py` | Apple's Companion protocol through pyatv | `Remote`: `connect`, `use`, `open`, `press`; `Unreachable` |
 | `media.py` | Sends the video, loads ahead, hides audio tracks | `Source`, `mkv_audio`, `mp4_audio`, `relay` |
+| `situation.py` | Decides which message is shown, for the window and phones | `Facts`, `message` |
 | `dlna.py` | Backup: shows up in Stremio's own cast menu | `Ssdp`, `act`, `watch_stremio` |
 | `keys.py` | Windows hotkeys while Stremio is in front during a cast (backup route only) | `StremioKeys` |
 | `phone.py` | Phone remote: pairing, checks, a status without links | `Phones` |
@@ -65,6 +66,10 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 ## How long VLC stays open
 
 `Manager.warm_up` opens VLC when the app opens, and `Manager.release` closes it with `home` when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.close_video` closes a video with `menu` and makes sure that VLC is still there. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
+
+## Messages
+
+`Manager.message` collects the `Facts`, and `situation.message` picks the first situation that applies: a title, a line of text and at most one button. The window and the phones only show it. `Player.trouble` says what is wrong with a TV, and `Follower.state` how it is going with Stremio. When the link to Stremio drops, `Follower.look` keeps the video for 10 seconds, and `Follower.linked` goes on with it if Stremio's page still has it.
 
 ## Features, and where they are
 

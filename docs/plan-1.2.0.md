@@ -116,11 +116,11 @@ One function decides which message is shown, for the window and for phones: a ti
 | All good | Ready. Play something in Stremio. | |
 | Paused, by anyone | Paused on the TV | |
 
-- [ ] The app never restarts Stremio by itself.
-- [ ] "with the TV remote" disappears everywhere: VLC also pauses by itself, so the app can't know who did it.
-- [ ] `now` in `Manager.status` is only filled for a video of this app. That way an old video never hides a message again.
-- [ ] While the link to Stremio is gone, the session stays for 10 seconds. After reconnecting, go on if `window.__tv.load.id` is still the same.
-- [ ] On a phone: "Connecting…" without Wi-Fi, "Open the app on the PC" when the app is closed, "Stremio is not running on the PC". Opening Stremio is only possible on the laptop.
+- [x] The app never restarts Stremio by itself.
+- [x] "with the TV remote" disappears everywhere: VLC also pauses by itself, so the app can't know who did it.
+- [x] `now` in `Manager.status` is only filled for a video of this app. That way an old video never hides a message again.
+- [x] While the link to Stremio is gone, the session stays for 10 seconds. After reconnecting, go on if `window.__tv.load.id` is still the same.
+- [x] On a phone: "Connecting…" without Wi-Fi, "Open the app on the PC" when the app is closed, "Stremio is not running on the PC". Opening Stremio is only possible on the laptop.
 - [ ] The app opened twice: the window that is there comes up, and it looks for an update again.
 
 *On the stand-in, as tests:* Stremio closes during a video, VLC is left or stopped with the remote, the connection drops for a moment, VLC plays something else. Each time the message is right and the button works.

@@ -10,7 +10,7 @@ import aiohttp
 
 import base
 import media
-from appletv import Remote, VLC_APP
+from appletv import Remote, Unreachable, VLC_APP
 from base import address_for, hms, log, without_links
 from vlc import Vlc
 
@@ -20,12 +20,22 @@ VIDEO_EXT = re.compile(r"\.(mkv|mp4|avi|webm|mov|ts|m4v)$", re.I)
 Video = namedtuple("Video", "link subs delay audio", defaults=("", 0, ""))  # what to play, and how
 
 
+class RemoteOff(Exception):
+    """VLC isn't open, or its Remote Playback is off."""
+
+
+class KeepsClosing(Exception):
+    """VLC quit twice within a minute."""
+
+
 class Replaced(Exception):
     """Something else was asked for in the meantime."""
 
 
 class Player:
     """One Apple TV as a player. Its state comes from what is being prepared and from what VLC does."""
+
+    CONNECT = 12  # seconds for VLC to open
 
     def __init__(self, session, tv):
         self.session = session
@@ -36,8 +46,6 @@ class Player:
         self.vlc = Vlc(session, self.remote, tv)
         self.source = None  # the video that this PC loads in advance
         self.tracks = {}  # video -> numbers of its audio tracks in the file
-        self.activity = ("", 0.0)  # what was done on the TV itself, and when
-        self.vlc.on_remote = self.noticed
         self.vlc.on_quit = self.recover
         self.vlc.on_found = self.close_leftover
         self.shared = {}  # token -> link that only works on this PC, or prepared subtitles
@@ -61,17 +69,13 @@ class Player:
         self.stopping = None
         self.started = 0.0
         self.fetched = False  # whether the Apple TV has asked this PC for something from the last link
-        self.note = ("", False)  # what the window shows, and whether it is a problem
+        self.trouble, self.detail = "", ""  # what is wrong: unreachable, remote-off, reopening, keeps-closing, confirm or failed
 
     def log(self, *parts):
         log(f"{self.name}:", *parts)
 
-    def say(self, text, problem=False):
-        self.note = (without_links(text), problem)
-
-    def noticed(self, text):
-        self.activity = (text, time.monotonic())
-        self.log(text)
+    def say(self, trouble, detail=""):
+        self.trouble, self.detail = trouble, without_links(detail)
 
     # -- links ---------------------------------------------------------------
     def load_ahead(self, video):
@@ -176,7 +180,7 @@ class Player:
         self.generation += 1
         self.preparing = self.generation
         self.started = time.monotonic()
-        self.say(f"Preparing the video for {self.name}…")
+        self.say("")
         return self.generation
 
     def check(self, generation):
@@ -197,7 +201,8 @@ class Player:
             if generation == self.generation:
                 self.preparing, self.shown = -1, None
                 self.log("could not play:", e or type(e).__name__)
-                self.say(f"Could not play on {self.name}: {e or type(e).__name__}", True)
+                kind = {Unreachable: "unreachable", RemoteOff: "remote-off", KeepsClosing: "keeps-closing"}.get(type(e), "failed")
+                self.say(kind, e or type(e).__name__)
 
     async def _show(self, generation, wanted, start):
         began = time.monotonic()
@@ -226,7 +231,7 @@ class Player:
         following = await self.prepare()
         self.check(generation)
         if not following and not self.remote.paired:
-            raise RuntimeError("open VLC on it and switch on Remote Playback, then try again")
+            raise RemoteOff("VLC is not open, or its Remote Playback is off")
         if following:
             following = await self.close_video()
         self.check(generation)
@@ -246,7 +251,7 @@ class Player:
                 if sub_link:
                     launch += f"&sub={quote(sub_link, safe='')}"
                 self.fetched = False
-                self.say(f"If {self.name} asks to open VLC, choose Open.")
+                self.say("confirm")
                 self.vlc.turn("opening")
                 await self.remote.open(launch)
                 self.log("sent the video", "with subtitles" if sub_link else "")
@@ -262,7 +267,7 @@ class Player:
             if sub_link or convert_audio:
                 self.log("Stremio converts the video", "for the audio track" if convert_audio else "to draw the subtitles into the picture")
                 source, self.burned, self.base = converted_link(video, subs if sub_link else "", delay, audio, start), True, start
-            self.say(f"Starting the video on {self.name}…")
+            self.say("")
             link = self.link(source, self.burned)
             await self.send_video(link, start)
             if start > 1000 and not self.burned:
@@ -334,8 +339,10 @@ class Player:
             await self.remote.open(VLC_APP)
             self.opened = True
             self.log(f"opened VLC ({time.monotonic() - began:.1f}s)")
+            return True
         except Exception as e:
             self.log("could not open VLC automatically:", e or type(e).__name__)
+            return False
 
     async def prepare(self, again=False):
         """Make sure that VLC is open and in front. Returns whether this PC can follow it."""
@@ -343,9 +350,12 @@ class Player:
             self.opening = asyncio.create_task(self.open_vlc())
             # If VLC answers, it is open already. Then the TV only has to bring it to the front, in the meantime.
             if again or not self.vlc.connected or not await self.vlc.answers(self.remote.host, self.vlc.port):
-                self.say(f"Opening VLC on {self.name}…")
                 await self.opening
-        following = await self.vlc.connect(12 if self.remote.paired else 0)
+        following = await self.vlc.connect(self.CONNECT if self.remote.paired else 0)
+        if following and self.trouble in ("unreachable", "remote-off"):
+            self.say("")
+        elif not following:
+            self.say("unreachable" if self.opening and self.opening.done() and not self.opening.result() else "remote-off")
         self.prepared = time.monotonic()
         return following
 
@@ -376,7 +386,7 @@ class Player:
         """VLC may quit once in a minute. After that, opening it again doesn't help."""
         before, self.quit = self.quit, time.monotonic()
         if self.quit - before < 60:
-            raise RuntimeError("VLC keeps closing")
+            raise KeepsClosing("VLC keeps closing")
 
     def recover(self):
         """VLC quit after something that this PC asked for: open it again, at the same spot."""
@@ -384,13 +394,13 @@ class Player:
             return
         try:
             self.count_quit()
-        except RuntimeError as e:
+        except KeepsClosing as e:
             self.shown = None
             self.log(e)
-            return self.say(e, True)
+            return self.say("keeps-closing")
         self.hold = self.vlc.was == "paused"
         self.open(self.shown, self.place())
-        self.say("Opening VLC again…")
+        self.say("reopening")
 
     def close_leftover(self):
         """A video from before this app was restarted: nobody can control it any more."""
@@ -493,8 +503,7 @@ class Player:
         """Stremio stops before every skip, so wait a moment to see if a new start follows."""
         self.generation += 1
         self.hold = False
-        if not self.note[1]:
-            self.say("")
+        self.say("")
         if self.stopping:
             self.stopping.cancel()
         if self.shown or self.vlc.phase != "idle":

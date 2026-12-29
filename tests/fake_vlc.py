@@ -10,6 +10,8 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 from aiohttp import web
 
+import appletv
+
 HERE = "127.0.0.1"
 
 
@@ -173,9 +175,11 @@ class FakeRemote:
     host, paired, atv, PATIENCE = HERE, True, None, 4
 
     def __init__(self, vlc):
-        self.vlc = vlc
+        self.vlc, self.reachable = vlc, True
 
     async def open(self, link):
+        if not self.reachable:
+            raise appletv.Unreachable("no answer")
         await self.vlc.launch()
         if "://" in link:
             await self.vlc.link(link)

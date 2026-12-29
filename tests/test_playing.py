@@ -6,6 +6,7 @@ import unittest
 
 import appletv
 import base
+import controls
 import dlna
 import player
 from pyatv.const import PowerState
@@ -203,6 +204,96 @@ class FromTheWindow(OnStage):
         await s.plays(62_000)
 
 
+class TheLaptopWins(OnStage):
+    async def playing(self):
+        s = await self.set()
+        s.link_stremio()
+        s.play_in_stremio()
+        await s.plays()
+        await s.knows_length()
+        self.do = s.manager.controls.do
+        return s
+
+    async def test_a_phone_can_not_undo_it(self):
+        s = await self.playing()
+        await s.press("pause")
+        for command, value in (("play", None), ("skip", 30_000), ("seek", 5), ("stop", None), ("next", None)):
+            with self.assertRaises(controls.LaptopWins):
+                await self.do(command, value, source="phone")
+        await asyncio.sleep(0.3)
+        self.assertFalse(s.vlc.playing)
+        await self.do("volume_up", source="phone")
+        self.assertEqual(s.vlc.log[-1], ("button", "volume_up"))
+
+    async def test_stremio_counts_as_the_laptop(self):
+        s = await self.playing()
+        await s.stremio("pause", value=True)
+        with self.assertRaises(controls.LaptopWins):
+            await self.do("play", source="phone")
+
+    async def test_a_track_that_stremio_picks_does_not_count(self):
+        s = await self.playing()
+        await s.stremio("audio", track=1)
+        await self.do("pause", source="phone")
+        await until(lambda: not s.vlc.playing)
+
+    async def test_what_stremio_does_while_choosing_does_not_count(self):
+        s = await self.set()
+        s.link_stremio()
+        s.play_in_stremio()
+        await until(lambda: s.follower.session)
+        await s.stremio("pause", value=False)
+        await s.manager.controls.do("pause", source="phone")
+
+    async def test_after_that_the_newest_command_wins(self):
+        s = await self.playing()
+        await s.press("pause")
+        s.manager.controls.laptop -= 3
+        await self.do("play", source="phone")
+        await until(lambda: s.vlc.playing)
+
+    async def test_the_tv_remote_right_after_a_pause(self):
+        s = await self.playing()
+        await s.press("pause")
+        await until(lambda: not s.vlc.playing)
+        for _ in range(3):  # a third time, the remote wins
+            await asyncio.sleep(0.3)
+            await s.vlc.press("play")
+            await until(lambda: s.vlc.playing)
+            if _ < 2:
+                await until(lambda: not s.vlc.playing, 2)
+        await asyncio.sleep(1.5)
+        self.assertTrue(s.vlc.playing)
+        await s.shows("playing")
+
+    async def test_the_tv_remote_right_after_play(self):
+        s = await self.playing()
+        await s.press("pause")
+        await until(lambda: not s.vlc.playing)
+        await s.press("play")
+        await until(lambda: s.vlc.playing)
+        await s.vlc.press("pause")
+        await until(lambda: s.vlc.playing, 3)
+
+    async def test_the_tv_remote_later_on(self):
+        s = await self.playing()
+        await s.press("play")
+        s.manager.controls.laptop -= 3
+        await s.vlc.press("pause")
+        await s.shows("paused")
+        await asyncio.sleep(1)
+        self.assertFalse(s.vlc.playing)
+
+    async def test_a_late_answer(self):
+        s = await self.playing()
+        seen = []
+        await s.press("pause")
+        s.player.vlc.on_change = lambda: seen.append(s.player.vlc.phase)
+        s.player.vlc.receive({"type": "playing", "currentTime": s.vlc.now()})  # from just before
+        await asyncio.sleep(1.2)
+        self.assertEqual((seen, s.player.vlc.phase), ([], "paused"))
+
+
 class CastMenu(OnStage):
     """Stremio's cast button, the backup."""
 
@@ -334,7 +425,7 @@ class StaysOpen(OnStage):
         s.play_in_stremio(start=60_000)
         await until(lambda: s.vlc.count("crash") == 2, 20)
         await until(lambda: s.said["paused"], 10)
-        self.assertIn("keeps closing", s.player.note[0])
+        self.assertEqual(s.message["title"], "VLC keeps closing")
         await asyncio.sleep(3)
         self.assertEqual(s.vlc.count("open"), 2)
 
