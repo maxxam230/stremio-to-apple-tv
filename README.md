@@ -30,6 +30,6 @@ python -m unittest discover tests
 python build.py
 ```
 
-A new version: change `version.py`, describe it in `CHANGELOG.md`, and push a tag such as `v1.0.1`. GitHub builds a draft release, which only goes out once it is published.
+A new version: change `version.py` and describe it in `CHANGELOG.md`. GitHub then builds a draft release, which only goes out once it is published.
 
 Not made by or connected to Stremio, VideoLAN or Apple.

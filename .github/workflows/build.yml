@@ -1,11 +1,14 @@
 name: Build
-# Every change is tested and built. A version tag such as v1.0.1 also makes a draft release,
-# which only becomes public when the owner publishes it.
+# Every change is tested and built. When version.py has a version that isn't released yet, this also makes
+# a draft release of it, which only becomes public when the owner publishes it.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write # for the draft release
@@ -41,14 +44,16 @@ jobs:
           if ((Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing).Content -notmatch "Stremio to Apple TV") { throw "The window is missing" }
           taskkill /PID $app.Id /T /F
       - name: Make a draft release with the changes of this version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
-          version="${TAG#v}"
-          tr -d '\r' < version.py | grep -qx "VERSION = \"$version\"" || { echo "version.py does not say $version"; exit 1; }
+          version=$(tr -d '\r' < version.py | sed -n 's/^VERSION = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p')
+          test -n "$version" || { echo "version.py has no version"; exit 1; }
+          drafts=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"v$version\") | \"\(.draft) \(.id)\"")
+          if echo "$drafts" | grep -q "^false"; then echo "$version is already released"; exit 0; fi
           tr -d '\r' < CHANGELOG.md | awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' > notes.md
           grep -q . notes.md || { echo "CHANGELOG.md says nothing about $version"; exit 1; }
-          gh release create "$TAG" --draft --verify-tag --title "$version" --notes-file notes.md dist/Stremio-to-Apple-TV.exe dist/Stremio-to-Apple-TV.zip
+          echo "$drafts" | while read -r _ id; do if [ -n "$id" ]; then gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; fi; done
+          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "$version" --notes-file notes.md dist/Stremio-to-Apple-TV.exe dist/Stremio-to-Apple-TV.zip
