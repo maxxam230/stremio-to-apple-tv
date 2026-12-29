@@ -55,6 +55,7 @@ async def measure(kind):
     await step("another audio track", lambda: s.stremio("audio", track=2), plays(s.vlc.count("open") + 1, goal))
     await step("next episode", next_episode, plays(s.vlc.count("open") + 1))
     await step("stop", lambda: s.stremio("stop", id=s.number), lambda: s.vlc.url is None and s.now["state"] == "stopped")
+    await asyncio.sleep(3)  # in case VLC has to open again
     print(f"  VLC quit: {s.vlc.count('crash')}, open at the end: {s.vlc.open}, sound without a picture: {s.vlc.count('no picture')}, left with menu: {s.vlc.count('left VLC')}")
     await s.stop()
 

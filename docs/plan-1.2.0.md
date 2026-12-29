@@ -74,17 +74,19 @@ Also found and fixed: while a video was loading, Stop in the window didn't stop 
 
 Files: `player.py`, `vlc.py`, `manager.py`, `main.py`, `follow.py`, `bridge.js`.
 
-- [ ] When the app opens and a TV is chosen: wake it, open VLC, connect. With "This PC" chosen, leave the TV alone.
-- [ ] When the app closes: close the video, then press `home`, but only if VLC still answers. Otherwise someone is using another app. Stremio goes back to the laptop, paused. When the app restarts for an update, close the video but leave VLC open.
-- [ ] If only Stremio closes: close the video, VLC stays open.
-- [ ] At play: if VLC is connected and answers `GET /`, send the video right away. Ask the TV to open VLC at the same time, for when it is in the background. Wait for that only if VLC doesn't answer or the TV sleeps.
-- [ ] Closing a video: press `menu`, wait for `ended` or for silence. Still a video after about 1.2 s: press once more. Only then use the websocket's `ended`.
-- [ ] Waiting after closing: `Vlc.CLOSING` is a fixed 1.5 s. VLC sends `ended` when its player starts to disappear, so what is left is only the animation. Too short means sound without a picture, and how short is safe can only be found on a real Apple TV. **So keep 1.5 s**, and look for speed elsewhere.
-- [ ] VLC quits within a few seconds after a command from the app: say "Opening VLC again…" and go on at the same spot. Now it goes on about 6 seconds too far, because `Vlc.position` keeps counting while VLC is gone, and the cast menu doesn't open VLC again at all. The second time within a minute: stop and say "VLC keeps closing".
-- [ ] A video of this app that is still in VLC from before (after a crash, or when the laptop slept): remember in the settings that a video was sent, and close it at the next start. Never close a video that came from somewhere else.
-- [ ] Load the start of the next episode in the last two minutes. `tv.info` can read the link: `player.nextVideo.deepLinks.player` is `stremio:///player/<stream>/...` once Stremio knows the next stream, and `<stream>` is JSON packed with lz-string (`compressToEncodedURIComponent`). Only for plain `http(s)` links. Keep it in a second `Source`, which `load_ahead` takes over when that link is played. If this gets complicated, leave it out.
+- [x] When the app opens and a TV is chosen: wake it, open VLC, connect. With "This PC" chosen, leave the TV alone.
+- [x] When the app closes: close the video, then press `home`, but only if VLC still answers. Otherwise someone is using another app. Stremio goes back to the laptop, paused. When the app restarts for an update, close the video but leave VLC open.
+- [x] If only Stremio closes: close the video, VLC stays open.
+- [x] At play: if VLC is connected and answers `GET /`, send the video right away. Ask the TV to open VLC at the same time, for when it is in the background. Wait for that only if VLC doesn't answer or the TV sleeps.
+- [x] Closing a video: press `menu`, wait for `ended` or for silence. Still a video after about 1.2 s: press once more. Only then use the websocket's `ended`.
+- [x] Waiting after closing: `Vlc.CLOSING` is a fixed 1.5 s. VLC sends `ended` when its player starts to disappear, so what is left is only the animation. Too short means sound without a picture, and how short is safe can only be found on a real Apple TV. **So keep 1.5 s**, and look for speed elsewhere.
+- [x] VLC quits within a few seconds after a command from the app: say "Opening VLC again…" and go on at the same spot. Now it goes on about 6 seconds too far, because `Vlc.position` keeps counting while VLC is gone, and the cast menu doesn't open VLC again at all. The second time within a minute: stop and say "VLC keeps closing".
+- [x] A video of this app that is still in VLC from before (after a crash, or when the laptop slept): remember in the settings that a video was sent, and close it at the next start. Never close a video that came from somewhere else.
+- [ ] **Left out, because it got complicated:** load the start of the next episode in the last two minutes. `tv.info` can read the link: `player.nextVideo.deepLinks.player` is `stremio:///player/<stream>/...` once Stremio knows the next stream, and `<stream>` is JSON packed with lz-string (`compressToEncodedURIComponent`). Only for plain `http(s)` links. Keep it in a second `Source`, which `load_ahead` takes over when that link is played. If this gets complicated, leave it out.
 
 *On the stand-in, as tests:* switch audio 5 times, play the next episode 3 times and skip 20 times. VLC never quits, `NOPICTURE` never shows up, and a switch is not slower than in Task 0. When VLC quits on a skip, it opens again at the same spot. Closing the app presses `home` once. When VLC doesn't answer, closing the app presses nothing.
+
+Done. After a crash on a skip, VLC is back in 6 seconds instead of 10, and at the right spot. Also found and fixed: when the PC stood still for a second while VLC was closing a video, the app thought that it was closed and sent the next one too soon.
 
 ## Task 3: a clear message for every situation
 

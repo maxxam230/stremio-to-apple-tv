@@ -62,6 +62,10 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 
 Every command goes through `Controls.do`. It gives it to the `Follower` when the video comes from Stremio, and otherwise to the `Player`. Both have `play`, `pause`, `skip`, `go`, `halt` and `reload`.
 
+## How long VLC stays open
+
+`Manager.warm_up` opens VLC when the app opens, and `Manager.release` closes it with `home` when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.close_video` closes a video with `menu` and makes sure that VLC is still there. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
+
 ## Features, and where they are
 
 **Skipping.** `Player.skip` adds to the latest position. `Vlc.seek` sends the first press at once; `gather` turns quick presses after it into one jump. Until VLC knows the length, `wait_for_length` holds a skip back.

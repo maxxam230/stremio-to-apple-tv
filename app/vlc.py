@@ -29,8 +29,12 @@ class Vlc:
         self.aim = self.left = 0
         self.seeker = None
         self.on_change = lambda: None
+        self.on_quit = lambda: None  # VLC closed right after something that this PC asked for
+        self.on_found = lambda: None  # it has a video that this PC sent before
         self.remaining = lambda: self.duration - self.position() if self.duration else None
         self.phase, self.why = "idle", ""  # why the last video ended: ended, tv (someone stopped it), quit (VLC is gone) or app
+        self.ours = False  # whether its video came from this PC
+        self.was = "idle"  # the phase before it became idle
         self.time, self.stamp = 0, 0.0
         self.started = asyncio.Event()
         self.on_remote = lambda text: None  # something was done with the TV remote
@@ -42,6 +46,8 @@ class Vlc:
         self.turn("idle", "app")
         self.settled = 0.0  # until then, old positions may still arrive after a skip
         self.lost = 0.0  # since when the connection is gone during a video
+        self.lost_at = 0  # where the video was then
+        self.blamed = False  # whether this PC had just asked for something then
         self.title = ""
         self.time = self.duration = 0  # VLC tells the duration a moment after it starts
         self.stamp = 0.0
@@ -53,13 +59,26 @@ class Vlc:
         self.mark(self.position())  # only a playing video moves on by itself
         if phase == "idle":
             self.closed_at = time.monotonic()
-            self.why = why
+            self.why, self.was, self.ours = why, self.phase, False
+            if why != "quit":
+                self.remember(None)
         elif phase == "playing":
             self.started.set()
         elif phase == "opening":
             self.started.clear()
+            self.ours = True
         self.phase = phase
         self.on_change()
+
+    def remember(self, length):
+        """Keep in the settings that VLC has a video from this PC. After a crash of the app, it can still be closed."""
+        before = self.tv.get("sent")
+        if length is None:
+            if self.tv.pop("sent", None) is not None:
+                base.save_config()
+        elif before is None or abs(length - before) > 60000:  # a converted video keeps getting longer
+            self.tv["sent"] = length
+            base.save_config()
 
     @property
     def has_video(self):
@@ -76,6 +95,8 @@ class Vlc:
 
     def candidates(self):
         host = self.remote.host
+        if self.lost:  # it was there a moment ago, so don't look anywhere else
+            return [(host, self.port)]
         ports = [p for h, p in self.places.values() if h == host] + [self.tv.get("port", 80), 80]
         return [(host, p) for p in dict.fromkeys(ports)]
 
@@ -99,6 +120,7 @@ class Vlc:
                     except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
                         continue
                     if self.lost:  # go on where it was. If VLC has no video any more, it stays silent.
+                        self.mark(self.lost_at)
                         self.lost, self.heard = 0.0, time.monotonic()
                         self.sent.pop("seekTo", None)
                     else:
@@ -132,6 +154,8 @@ class Vlc:
         ws, self.ws = self.ws, None
         if self.has_video:
             # A busy VLC can lose the connection and still go on, so first try to get it back.
+            self.blamed = self.asked("play", "pause", "seekTo", within=10)
+            self.lost_at = self.position()
             self.lost = time.monotonic()
             self.on_change()
             log(f"{self.tv['name']}: lost the connection to VLC, trying again")
@@ -141,9 +165,13 @@ class Vlc:
             asyncio.create_task(ws.close())
 
     def closed(self):
-        self.lost = 0.0
+        lost, self.lost = self.lost, 0.0
         self.gone("quit")
+        if lost:
+            self.mark(self.lost_at)
         log(f"{self.tv['name']}: VLC was closed")
+        if lost and self.blamed:
+            self.on_quit()
 
     def gone(self, why):
         """VLC has no video any more."""
@@ -196,6 +224,13 @@ class Vlc:
             self.turn("loading")
         elif not kind and before == "idle":  # paused before this PC connected
             self.turn("paused")
+        if self.has_video and self.duration:
+            if self.ours:
+                self.remember(self.duration)
+            elif abs(self.duration - self.tv.get("sent", -9999)) < 1500:
+                self.ours = True  # it was silent for a while, or this app has restarted
+                self.on_change()
+                self.on_found()
 
     async def watch(self):
         """Stay connected to VLC for as long as it is open, whoever started the video."""
@@ -205,7 +240,7 @@ class Vlc:
             try:
                 if not self.connected:
                     await self.connect()
-                    if self.lost and time.monotonic() - self.lost > 4:
+                    if self.lost and time.monotonic() - self.lost > (1.5 if self.blamed else 4):
                         self.closed()
                     if not self.connected and not self.lost:
                         await asyncio.sleep(1)
@@ -230,6 +265,8 @@ class Vlc:
             self.time, self.stamp = ms, time.monotonic()
 
     def position(self):
+        if self.lost:
+            return self.lost_at
         t = self.time + (time.monotonic() - self.stamp) * 1000 if self.phase == "playing" and self.stamp else self.time
         return min(t, self.duration) if self.duration else t
 
@@ -249,13 +286,17 @@ class Vlc:
             return False
 
     async def clear(self):
-        """Close what is playing, and wait until VLC has really closed it."""
+        """Close what is playing, and wait until VLC has really closed it. Returns how often menu was pressed."""
+        presses = 0
         # VLC can crash when its connection is used to close a video, but not when the remote's back button does it.
         if self.phase != "idle" and self.connected and self.remote.paired:
             self.turn("closing")
             try:
-                await asyncio.wait_for(self.remote.press("menu"), self.remote.PATIENCE)
-                await self.until_closed(1.5)
+                # The first press may only hide what is on the screen. Press again only while VLC still has the video.
+                while self.phase != "idle" and presses < 2:
+                    presses += 1
+                    await asyncio.wait_for(self.remote.press("menu"), self.remote.PATIENCE)
+                    await self.until_closed(1.2)
             except Exception as e:
                 log(f"{self.tv['name']}: could not press back:", e or type(e).__name__)
         if self.phase != "idle" and await self.send(type="ended"):
@@ -265,15 +306,19 @@ class Vlc:
         if rest > 0:
             await asyncio.sleep(rest)
         self.reset()
+        return presses
 
     async def until_closed(self, seconds):
-        sent = time.monotonic()
-        while time.monotonic() - sent < seconds:
+        # Counts questions and not time, because this PC can stand still for a moment. Then the answers are only late.
+        unanswered = 0
+        for _ in range(round(seconds / 0.2)):
+            sent = time.monotonic()
+            await self.send(type="playing")
             await asyncio.sleep(0.2)
             if self.phase == "idle":
                 break
-            await self.send(type="playing")
-            if time.monotonic() - max(self.heard, sent) > 1:
+            unanswered = 0 if self.heard >= sent else unanswered + 1
+            if unanswered >= 5:
                 self.gone("app")  # no answer means no video
                 break
         self.closed_at = time.monotonic()

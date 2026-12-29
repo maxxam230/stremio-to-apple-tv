@@ -108,7 +108,7 @@ class Manager:
             self.updating = None
             raise
         log(f"updated to {self.newer['version']}, starting it")
-        await self.follower.release()
+        await self.release(home=False)
         update.restart(new)
         asyncio.get_running_loop().call_later(0.5, os._exit, 0)
 
@@ -245,13 +245,22 @@ class Manager:
                 log(f"{p.name}: removed")
 
     async def warm_up(self, player):
-        """Stay connected, so that VLC opens faster later."""
-        if player.remote.paired:
+        """Open VLC on the chosen Apple TV, so that a video starts right away."""
+        if player is self.follower.target_player() and player.remote.paired and not player.is_preparing:
+            ready = await player.prepare()
+            if not player.is_preparing and not player.note[1]:
+                player.say("")
+            player.log("ready" if ready else "VLC can't be reached yet")
+
+    async def release(self, home=True):
+        """The app closes, or restarts for an update. Then VLC stays open."""
+        async def leave(player):
             try:
-                await player.remote.connect()
-                player.log("ready")
+                await asyncio.wait_for(player.leave(home), 6)
             except Exception as e:
-                player.log("could not reach it yet:", e or type(e).__name__)
+                player.log("could not close VLC:", e or type(e).__name__)
+        await self.follower.release()
+        await asyncio.gather(*(leave(p) for p in self.players))
 
     async def refresh_addresses(self):
         """Routers sometimes give an Apple TV a new address."""

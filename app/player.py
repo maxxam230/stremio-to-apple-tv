@@ -38,6 +38,8 @@ class Player:
         self.tracks = {}  # video -> numbers of its audio tracks in the file
         self.activity = ("", 0.0)  # what was done on the TV itself, and when
         self.vlc.on_remote = self.noticed
+        self.vlc.on_quit = self.recover
+        self.vlc.on_found = self.close_leftover
         self.shared = {}  # token -> link that only works on this PC, or prepared subtitles
         self.uri = ""
         self.meta = ""
@@ -50,6 +52,9 @@ class Player:
         self.lengths = {}  # video -> duration
         self.link_failures = 0
         self.prepared = 0.0
+        self.opening = None  # the task that asks the TV to open VLC
+        self.opened = False  # whether this app opened VLC, so it also closes it
+        self.quit = -99.0  # when VLC last quit after something that this PC asked for
         self.hold = False  # pause as soon as it plays
         self.generation = 0  # goes up with every new video and every stop
         self.preparing = -1  # the generation of the video that is on its way
@@ -280,6 +285,8 @@ class Player:
                 if link and tries < 4 and (gone or (not self.fetched and time.monotonic() - sent > 8)):
                     # It quit, or was still busy closing the previous video and missed the new one.
                     self.log("VLC quit, so it opens again" if gone else "VLC did not react, so it gets the video again")
+                    if gone:
+                        self.count_quit()
                     if not await self.prepare(True):
                         raise RuntimeError("VLC could not be opened again")
                     self.check(generation)
@@ -320,17 +327,24 @@ class Player:
         if not await self.vlc.send(type="openURL", url=link):
             self.log("VLC was not there to receive the video")
 
+    async def open_vlc(self):
+        # By name, because the Apple TV asks for permission when an app is opened with a link.
+        began = time.monotonic()
+        try:
+            await self.remote.open(VLC_APP)
+            self.opened = True
+            self.log(f"opened VLC ({time.monotonic() - began:.1f}s)")
+        except Exception as e:
+            self.log("could not open VLC automatically:", e or type(e).__name__)
+
     async def prepare(self, again=False):
-        """Open VLC. Returns whether this PC can follow it."""
+        """Make sure that VLC is open and in front. Returns whether this PC can follow it."""
         if self.remote.paired and (again or not (self.vlc.connected and (self.vlc.has_video or time.monotonic() - self.prepared < 10))):
-            # By name, because the Apple TV asks for permission when an app is opened with a link.
-            self.say(f"Opening VLC on {self.name}…")
-            began = time.monotonic()
-            try:
-                await self.remote.open(VLC_APP)
-                self.log(f"opened VLC ({time.monotonic() - began:.1f}s)")
-            except Exception as e:
-                self.log("could not open VLC automatically:", e or type(e).__name__)
+            self.opening = asyncio.create_task(self.open_vlc())
+            # If VLC answers, it is open already. Then the TV only has to bring it to the front, in the meantime.
+            if again or not self.vlc.connected or not await self.vlc.answers(self.remote.host, self.vlc.port):
+                self.say(f"Opening VLC on {self.name}…")
+                await self.opening
         following = await self.vlc.connect(12 if self.remote.paired else 0)
         self.prepared = time.monotonic()
         return following
@@ -343,12 +357,54 @@ class Player:
             await self.close_video()
 
     async def close_video(self):
-        """Close the previous video, and make sure that VLC is still there for the next one."""
-        closes = self.vlc.phase != "idle"
-        await self.vlc.clear()
+        """Close the video, and make sure that VLC stays open. Returns whether this PC can follow it."""
+        if self.vlc.phase == "idle" and self.vlc.connected:
+            await self.vlc.clear()  # it may still be busy closing one
+            return True
+        if not self.vlc.connected and self.vlc.phase == "playing":  # Remote Playback is off
+            await self.remote.press("stop")
+            self.vlc.reset()
+            return False
+        if self.opening:
+            await self.opening  # menu has to reach VLC, not another app
+        presses = await self.vlc.clear()
         if not self.vlc.connected:
-            self.log("VLC quit while closing the previous video, so it opens again")
-        return await self.prepare(True) if closes or not self.vlc.connected else True
+            self.log("VLC quit while closing the video, so it opens again")
+        return await self.prepare(presses > 1 or not self.vlc.connected)
+
+    def count_quit(self):
+        """VLC may quit once in a minute. After that, opening it again doesn't help."""
+        before, self.quit = self.quit, time.monotonic()
+        if self.quit - before < 60:
+            raise RuntimeError("VLC keeps closing")
+
+    def recover(self):
+        """VLC quit after something that this PC asked for: open it again, at the same spot."""
+        if not self.shown or self.is_preparing or self.stopping:
+            return
+        try:
+            self.count_quit()
+        except RuntimeError as e:
+            self.shown = None
+            self.log(e)
+            return self.say(e, True)
+        self.hold = self.vlc.was == "paused"
+        self.open(self.shown, self.place())
+        self.say("Opening VLC again…")
+
+    def close_leftover(self):
+        """A video from before this app was restarted: nobody can control it any more."""
+        if not self.shown and not self.is_preparing:
+            self.log("closing the video from last time")
+            asyncio.create_task(self.halt())
+
+    async def leave(self, home):
+        """The app closes: this PC sends the video, so it can't go on. VLC closes too, unless someone uses something else."""
+        if self.shown or self.is_preparing or self.vlc.ours:
+            self.generation += 1
+            await self.vlc.clear()
+        if home and self.opened and not self.vlc.has_video and self.vlc.connected and await self.vlc.answers(self.remote.host, self.vlc.port):
+            await self.remote.press("home")
 
     def place(self):
         """Where the video is, in the original."""
@@ -370,7 +426,7 @@ class Player:
         elif self.vlc.connected and self.vlc.has_video:
             await self.vlc.seek(ms)
         elif self.vlc.lost and not self.burned:
-            self.vlc.mark(ms)  # it goes on there when VLC is back
+            self.vlc.lost_at = ms  # it goes on there when VLC is back
 
     async def reload(self):
         """Close the video and open it again at the same place."""
@@ -383,11 +439,9 @@ class Player:
         self.generation += 1
         self.shown, self.hold = None, False
         self.say("")
-        if self.vlc.connected:
-            await self.vlc.clear()
-        elif self.remote.paired:
-            await self.remote.press("stop")
-            self.vlc.reset()
+        if self.vlc.phase != "idle":
+            await self.close_video()
+            self.say("")
         self.forget()
         self.log("stopped")
 
@@ -450,14 +504,11 @@ class Player:
         await asyncio.sleep(1.5)
         self.stopping = None
         self.shown = None
-        if self.vlc.connected:
-            await self.vlc.clear()
-        elif self.remote.paired:
-            try:
-                await self.remote.press("stop")
-            except Exception as e:
-                self.log("could not stop VLC:", e or type(e).__name__)
-            self.vlc.reset()
+        try:
+            await self.close_video()
+            self.say("")
+        except Exception as e:
+            self.log("could not stop VLC:", e or type(e).__name__)
         self.forget()
 
     @property
@@ -472,6 +523,8 @@ class Player:
             return "stopped"
         if self.vlc.lost:
             return "loading"
+        if not self.vlc.ours:
+            return "stopped"  # a video from somewhere else
         return {"idle": "stopped", "closing": "stopped", "opening": "loading"}.get(self.vlc.phase, self.vlc.phase)
 
     def is_active(self):

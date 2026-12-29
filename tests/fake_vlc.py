@@ -18,8 +18,11 @@ class FakeVlc:
     KNOWS_LENGTH = 2  # seconds after the start. A skip before that crashes VLC.
     CLOSES = 1.2  # seconds. A video that comes sooner after the last one has sound but no picture.
 
-    def __init__(self, crash="", menu=True):
-        self.crash_on, self.menu_works = crash, menu  # crash: "", "seek" (once) or "ended"
+    def __init__(self, crash="", menu=True, ignores=0, crashes=1):
+        self.crash_on, self.menu_works = crash, menu  # crash: "", "seek" or "ended"
+        self.ignores = ignores  # so many menu presses only hide what is on the screen
+        self.crashes = crashes  # how often it quits on a skip
+        self.front = True  # whether VLC is the app that the TV shows
         self.log = []  # what happened, as (word, value)
         self.sockets = set()
         self.open = True
@@ -63,6 +66,8 @@ class FakeVlc:
         self.quit()
 
     async def launch(self):
+        self.log.append(("launch", None))
+        self.front = True
         if not self.open:
             await asyncio.sleep(1)
             self.open = True
@@ -96,7 +101,11 @@ class FakeVlc:
     async def press(self, button):
         """A button on the TV remote."""
         self.log.append(("button", button))
-        if button == "menu" and self.menu_works:
+        if button == "home":
+            self.front = False
+        elif button == "menu" and self.ignores:
+            self.ignores -= 1
+        elif button == "menu" and self.menu_works:
             if self.url:
                 await self.close()
             else:
@@ -153,7 +162,7 @@ class FakeVlc:
             self.move(kind == "play")
             await self.push(type=kind, currentTime=self.now())
         elif self.url and kind == "seekTo":
-            if early or (self.crash_on == "seek" and not self.count("crash")):
+            if early or (self.crash_on == "seek" and self.count("crash") < self.crashes):
                 return self.crash(kind)
             self.move(self.playing, m["currentTime"])
             await self.push(type="seekTo", currentTime=self.now())

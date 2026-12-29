@@ -55,7 +55,7 @@ async def serve(ready):
             closed = closed + 1 if manager.seen_window and not manager.windows else 0
             if not manager.seen_window and time.monotonic() - started > 60:
                 raise RuntimeError("its window did not open")
-        await manager.follower.release()
+        await manager.release()
         os._exit(0)  # the window is closed, so stop right now instead of waiting for searches that are still running
 
 

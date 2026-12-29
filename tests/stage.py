@@ -2,6 +2,7 @@
 import only_this_pc  # noqa: F401  first: it locks the network and the settings file
 import asyncio
 import json
+import re
 import time
 import warnings
 from unittest import mock
@@ -119,7 +120,7 @@ class Stage:
     def link_stremio(self):
         async def js(code, wait=False, timeout=10):
             if ".state(" in code:
-                said = json.loads(code[code.index(".state(") + 7:-1])
+                said = json.loads(re.sub(r"(?<=[{ ])(\w+):", r'"\1":', code[code.index(".state(") + 7:-1]))
                 self.ended += bool(said.get("ended"))
                 self.said = said
             elif ".info()" in code:

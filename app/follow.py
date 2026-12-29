@@ -96,7 +96,6 @@ class Session:
     length: int = 0
     tracks: list | None = None  # audio tracks, once Stremio's server has found them
     audio: str = ""
-    again: float = -99.0  # when VLC was last opened again after a crash
 
 
 class Follower:
@@ -152,6 +151,10 @@ class Follower:
             else:
                 self.clear()
                 await self.js("window.__tv && window.__tv.state({on: false, here: true})")
+        else:
+            player = self.target_player()
+            if player:
+                asyncio.create_task(self.manager.warm_up(player))
 
     # -- starting Stremio ------------------------------------------------------
     async def launch(self):
@@ -308,11 +311,6 @@ class Follower:
             elif s.stage == "loading" and does == "stopped":
                 s.stage, s.paused = "over", True  # it could not start
             elif s.stage == "playing" and does == "stopped" and not p.stopping:
-                if p.vlc.why == "quit" and p.vlc.asked("seekTo", within=30) and time.monotonic() - s.again > 60:
-                    s.again = time.monotonic()
-                    log("VLC closed after a skip, so it opens again")
-                    self.show(s.at)
-                    return
                 s.stage, s.paused = "over", True
                 length = p.length()
                 ended = p.vlc.why in ("ended", "tv") and length > 0 and length - s.at < 15000
@@ -494,15 +492,10 @@ class Follower:
             await self.js("window.__tv && window.__tv.next()", wait=True)
 
     async def release(self):
-        """The app closes: Stremio plays on the PC again."""
+        """The app closes: Stremio plays on the PC again, once someone presses play."""
         self.closing = True
         if self.on:
             try:
                 await self.js("window.__tv && window.__tv.state({on: false})", timeout=1)
-            except Exception:
-                pass
-        if self.session and self.player:
-            try:
-                await asyncio.wait_for(self.player.halt(), 3)  # this PC sends the video, so it can't go on without the app
             except Exception:
                 pass

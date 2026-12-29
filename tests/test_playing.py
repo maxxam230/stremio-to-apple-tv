@@ -1,9 +1,11 @@
 """Checks playing from start to end, on the stand-in for VLC."""
 from stage import Stage, until  # first: it locks the network and the settings file
 import asyncio
+import time
 import unittest
 
 import appletv
+import base
 import dlna
 import player
 from pyatv.const import PowerState
@@ -128,8 +130,9 @@ class FromStremio(OnStage):
         s = await self.set(crash="seek")
         s.link_stremio()
         s.play_in_stremio(start=60_000)
-        await until(lambda: s.vlc.count("open") == 2 and s.vlc.playing and s.vlc.now() > 55_000, 25)
-        self.assertLess(s.vlc.now(), 72_000)
+        await until(lambda: s.vlc.count("crash") == 1)
+        await until(lambda: s.vlc.count("open") == 2 and s.vlc.playing and s.vlc.now() > 59_000, 11)
+        self.assertLess(s.vlc.now(), 63_000)
         self.assertEqual(s.vlc.count("crash"), 1)
 
     async def test_vlc_crashes_on_closing(self):
@@ -239,6 +242,160 @@ class CastMenu(OnStage):
             await s.plays()
             await self.act("Pause")
             await until(lambda: not s.vlc.playing)
+
+    async def test_vlc_crashes_on_a_skip(self):
+        s = await self.set(crash="seek")
+        await self.act("SetAVTransportURI", CurrentURI=s.film(), CurrentURIMetaData="")
+        await self.act("Play")
+        await s.plays()
+        await s.knows_length()
+        await self.act("Seek", Target="00:01:40")
+        await until(lambda: s.vlc.count("open") == 2 and s.vlc.playing and 99_000 < s.vlc.now() < 105_000, 15)
+
+
+class StaysOpen(OnStage):
+    """VLC opens with the app, closes with the app, and never in between."""
+
+    async def playing(self, start=0, **vlc):
+        s = await self.set(**vlc)
+        s.link_stremio()
+        s.play_in_stremio(start=start)
+        await s.plays(start)
+        return s
+
+    async def test_opens_with_the_app(self):
+        s = await self.set()
+        s.vlc.quit()
+        await s.manager.warm_up(s.player)
+        self.assertTrue(s.vlc.open and s.player.vlc.connected)
+
+    async def test_this_pc_leaves_the_tv_alone(self):
+        s = await self.set()
+        base.CONFIG["target"] = "pc"
+        await s.manager.warm_up(s.player)
+        await s.manager.release()
+        self.assertEqual(s.vlc.log, [])
+
+    async def test_closes_with_the_app(self):
+        s = await self.playing()
+        await s.manager.release()
+        self.assertIsNone(s.vlc.url)
+        self.assertEqual([v for w, v in s.vlc.log if w == "button"], ["menu", "home"])
+        self.assertFalse(s.said["on"])
+
+    async def test_an_update_leaves_vlc_open(self):
+        s = await self.playing()
+        await s.manager.release(home=False)
+        self.assertIsNone(s.vlc.url)
+        self.assertEqual([v for w, v in s.vlc.log if w == "button"], ["menu"])
+
+    async def test_leaves_another_app_alone(self):
+        s = await self.set()
+        await s.manager.warm_up(s.player)
+        s.vlc.quit()
+        await s.manager.release()
+        self.assertEqual(s.vlc.count("button"), 0)
+
+    async def test_leaves_a_video_from_somewhere_else_alone(self):
+        s = await self.set()
+        await s.manager.warm_up(s.player)
+        s.vlc.url = "other"
+        s.vlc.move(True, 0)
+        await until(lambda: s.player.vlc.has_video)
+        await s.manager.release()
+        self.assertEqual((s.vlc.count("button"), s.vlc.url), (0, "other"))
+
+    async def test_a_second_menu_press_when_the_first_only_hid_something(self):
+        s = await self.playing(60_000, ignores=1)
+        await s.stremio("audio", track=2)
+        await until(lambda: s.vlc.count("open") == 2)
+        await s.plays(62_000)
+        self.assertEqual((s.vlc.count("button"), s.vlc.count("ended"), s.vlc.count("left VLC"), s.vlc.count("no picture")), (2, 0, 0, 0))
+
+    async def test_a_busy_pc_does_not_think_that_vlc_is_closed(self):
+        for ignores in (0, 1):
+            with self.subTest(ignores=ignores):
+                s = await self.playing(60_000, ignores=ignores)
+                asyncio.get_running_loop().call_later(0.3, time.sleep, 1.5)  # everything stands still for a moment
+                await s.stremio("audio", track=2)
+                await until(lambda: s.vlc.count("open") == 2)
+                await s.plays(62_000)
+                self.assertEqual((s.vlc.count("button"), s.vlc.count("no picture"), s.vlc.count("left VLC")), (1 + ignores, 0, 0))
+
+    async def test_opens_again_after_quitting_on_closing(self):
+        s = await self.playing(crash="ended", menu=False)
+        await s.stremio("stop", id=s.number)
+        await until(lambda: s.vlc.count("crash") == 1)
+        await until(lambda: s.vlc.open and s.player.vlc.connected)
+
+    async def test_gives_up_when_vlc_keeps_closing(self):
+        s = await self.set(crash="seek", crashes=9)
+        s.link_stremio()
+        s.play_in_stremio(start=60_000)
+        await until(lambda: s.vlc.count("crash") == 2, 20)
+        await until(lambda: s.said["paused"], 10)
+        self.assertIn("keeps closing", s.player.note[0])
+        await asyncio.sleep(3)
+        self.assertEqual(s.vlc.count("open"), 2)
+
+    async def test_sends_the_video_without_waiting_for_the_tv(self):
+        s = await self.set()
+        await s.player.vlc.connect()
+        slow = s.player.remote.open
+
+        async def open(link):
+            await asyncio.sleep(3)
+            await slow(link)
+        s.player.remote.open = open
+        s.player.open(player.Video(s.film()))
+        await s.plays(seconds=2)
+
+    def smooth(self, s):
+        self.assertEqual([e for e in s.vlc.log if e[0] in ("crash", "no picture", "left VLC") or e[1] == "home"], [])
+
+    async def test_a_lot_of_skips(self):
+        s = await self.playing()
+        await s.knows_length()
+        for n in range(20):
+            await s.stremio("skip", by=30_000 if n % 2 else -30_000)
+            await asyncio.sleep(0.1)
+        await s.plays()
+        self.smooth(s)
+
+    async def test_another_audio_track_five_times(self):
+        s = await self.playing()
+        for n in range(5):
+            opened = s.vlc.count("open")
+            await s.stremio("audio", track=2 - n % 2)
+            await until(lambda: s.vlc.count("open") == opened + 1)
+            await s.plays()
+        self.smooth(s)
+
+    async def test_three_episodes(self):
+        s = await self.playing()
+        for n in range(3):
+            opened = s.vlc.count("open")
+            await s.stremio("stop", id=s.number)
+            s.play_in_stremio(f"film{n}")
+            await until(lambda: s.vlc.count("open") == opened + 1)
+            await s.plays()
+        self.smooth(s)
+
+    async def test_closes_its_own_video_from_before(self):
+        s = await self.set()
+        base.CONFIG["tvs"][0]["sent"] = s.vlc.LENGTH
+        s.vlc.url = "from before"
+        s.vlc.move(True, 5000)
+        await until(lambda: s.vlc.url is None)
+        self.assertEqual(s.vlc.count("left VLC"), 0)
+
+    async def test_remembers_that_it_sent_a_video(self):
+        s = await self.playing()
+        await s.knows_length()
+        await until(lambda: base.CONFIG["tvs"][0].get("sent") == s.vlc.LENGTH)
+        await s.stremio("stop", id=s.number)
+        await until(lambda: s.vlc.url is None)
+        await until(lambda: "sent" not in base.CONFIG["tvs"][0])
 
 
 class Phase(OnStage):
