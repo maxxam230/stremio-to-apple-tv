@@ -10,6 +10,7 @@ import aiohttp
 import psutil
 
 import base
+import stremio
 from base import address_for, hms, log, own_addresses
 from follow import Follower
 
@@ -189,7 +190,7 @@ async def watch_stremio(manager, ssdp):
             await asyncio.sleep(3)
             continue
         try:
-            async with session.get("http://127.0.0.1:11470/casting/", timeout=aiohttp.ClientTimeout(total=3)) as r:
+            async with session.get(f"{stremio.SERVER}/casting/", timeout=aiohttp.ClientTimeout(total=3)) as r:
                 listed = {d.get("id") for d in await r.json(content_type=None)}
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, AttributeError, TypeError):
             listed = None

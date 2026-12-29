@@ -4,7 +4,7 @@ import asyncio
 import unittest
 
 import base
-import follow
+import stremio
 from situation import Facts, message
 
 READY = dict(tvs=True, name="TV", stremio="on", vlc_open=True)
@@ -81,7 +81,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
         await until(lambda: self.s.message["title"] == title, seconds, lambda: f"it should say {title!r}, but says {self.s.message}")
 
     def stremio_is(self, open):
-        self.s.patch(follow, "running", lambda: ["it"] if open else [])
+        self.s.patch(stremio, "running", lambda: ["it"] if open else [])
 
     async def lose_stremio(self):
         """The connection to Stremio's page is gone."""

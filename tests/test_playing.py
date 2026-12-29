@@ -13,10 +13,10 @@ import appletv
 import base
 import controls
 import dlna
-import follow
 import links
 import manager
 import media
+import stremio
 from pyatv.const import PowerState
 
 
@@ -813,7 +813,7 @@ class Trouble(OnStage):
         async def fails():
             raise ConnectionResetError
         s.player.halt = fails
-        s.patch(follow, "running", lambda: [])
+        s.patch(stremio, "running", lambda: [])
         for job in s.jobs:
             job.cancel()
         job = asyncio.create_task(s.follower.run())
@@ -931,13 +931,13 @@ class ThisPc(OnStage):
         s.link_stremio()
         s.play_in_stremio()
         await s.plays()
-        told, js = [], s.follower.js
+        told, js = [], s.follower.page.js
 
         async def watch(code, *more, **options):
             if ".state(" in code and "on: false" in code.replace('"', ""):
                 told.append((code, s.vlc.url is not None))
             return await js(code, *more, **options)
-        s.follower.js = watch
+        s.follower.page.js = watch
         await s.follower.choose("pc")
         self.assertIn("here: true", told[0][0])
         self.assertTrue(told[0][1])  # VLC still had the video

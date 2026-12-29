@@ -10,12 +10,12 @@ from unittest import mock
 from aiohttp import web
 
 import base
-import follow
 import links
 import manager
 import media
 import player
 import server
+import stremio
 from fake_vlc import HERE, FakeRemote, FakeVlc
 from test_app import mkv
 
@@ -89,7 +89,7 @@ class Stage:
         app.router.add_get("/signed/{film}", signed)
         app.router.add_get("/{film}.mkv", send)
         self.films = f"http://{HERE}:{await self.serve(app)}"
-        self.patch(follow, "SERVER", self.films)
+        self.patch(stremio, "SERVER", self.films)
         self.patch(links, "address_for", lambda _peer: HERE)
         self.patch(player, "Remote", lambda _tv: FakeRemote(self.vlc))
         self.patch(base, "CONFIG", {"tvs": [{"id": "tv", "name": "TV", "identifier": "i", "address": HERE, "port": self.vlc.port}]})
@@ -164,7 +164,7 @@ class Stage:
                 return self.on_page
             elif ".info()" in code:
                 return json.dumps({"id": self.number, "chosen": True, "settled": self.subs is None, "subs": self.subs, "name": "A film"})
-        self.follower.js, self.follower.on, self.follower.state = js, True, "on"
+        self.follower.page.js, self.follower.on, self.follower.state = js, True, "on"
         self.jobs += [asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop())]
 
     async def stremio(self, type, **more):

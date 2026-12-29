@@ -9,6 +9,7 @@ import aiohttp
 
 import base
 import media
+import stremio
 from base import address_for, without_links
 
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|avi|webm|mov|ts|m4v)$", re.I)
@@ -131,6 +132,12 @@ def app_link(video, subs):
     return link + (f"&sub={quote(subs, safe='')}" if subs else "")
 
 
+def original(link):
+    """Stremio hands its player a converted playlist for some videos. VLC can play the original."""
+    parts = urlsplit(link)
+    return parse_qs(parts.query).get("mediaURL", [link])[0] if parts.path.startswith("/hlsv2/") else link
+
+
 def from_cast(uri):
     """The Video that Stremio's cast button asks for, and where it starts."""
     # Stremio casts a converted version of the video. Its link names the original, which VLC plays better.
@@ -147,7 +154,7 @@ def converted_link(video, subs, delay, audio, start):
         query.update(subtitles=subs, subtitlesDelay=delay / 1000)
     if audio:
         query["audioTrack"] = audio
-    return "http://127.0.0.1:11470/casting/transcode.mp4?" + urlencode(query)
+    return f"{stremio.SERVER}/casting/transcode.mp4?" + urlencode(query)
 
 
 def shift_subtitles(text, ms):

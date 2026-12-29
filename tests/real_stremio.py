@@ -10,14 +10,14 @@ import sys
 
 import psutil
 
-import follow
+import stremio
 
 LISTEN = """window.__heard = {}; window.chrome.webview.addEventListener('message', e => {
   const args = JSON.parse(e.data).args; if (args && args[0] === 'mpv-prop-change') window.__heard[args[1].name] = args[1].data; }); true"""
 
 
 async def main():
-    if follow.running():
+    if stremio.running():
         print("Close Stremio first.")
         return False
     s = Stage()
@@ -82,7 +82,7 @@ async def main():
         print(f"  VLC quit: {s.vlc.count('crash')}, sound without a picture: {s.vlc.count('no picture')}")
     finally:
         await s.stop()
-        ours = follow.running()  # it was closed when this began
+        ours = stremio.running()  # it was closed when this began
         for process in ours:
             process.terminate()
         psutil.wait_procs(ours, timeout=5)
