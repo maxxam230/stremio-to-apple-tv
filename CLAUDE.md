@@ -2,13 +2,13 @@
 
 A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. **[docs/plan-1.2.2.md](docs/plan-1.2.2.md) is the plan for the next version, and the owner has agreed to it.** [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is for the version after that. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) says what went wrong on a real Apple TV, and why the tests didn't see it.
+**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is for the next version. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) and [docs/bugs-1.2.1.md](docs/bugs-1.2.1.md) say what went wrong on a real Apple TV. [docs/plan-1.2.2.md](docs/plan-1.2.2.md) is built, and lists what still has to be seen on a real one.
 
 ## Rules from the owner
 
 1. **Plan first** before a big change. When something is unclear, ask.
 2. **No duplicate methods.** Before writing one, search for one that does it. Shared behaviour lives in one place: one way to pause, one to skip, one to close a video, one place that decides which message is shown. If two methods look alike, merge them in the same change.
-3. **VLC opens only when the app opens, and closes only when the app closes.** Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot.
+3. **VLC opens only when the app opens, and closes only when the app closes.** Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
 4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
 5. The app never starts by itself and never runs in the background. Closing its window stops it.
 6. Safe, and only on the home network. Never make anything reachable from outside, and never open the controls to a device that isn't paired.
@@ -69,6 +69,10 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - VLC answers `playing` with nothing at all until its first video. After that it answers `{}` for as long as it is open: paused, loading, and also **without a video, in its own menu**. So `{}` never means that there is a video.
 - VLC says `play` when it starts to open a link, also when the link doesn't work. Only a time that moves means that there is a picture.
 - Pressing `menu` once too often leaves VLC. Press it once, only for a video that was seen, and wait for `ended`.
+- `ended` is the only proof that VLC closed a video. A video that is sent sooner plays without its screen: sound, but no picture. VLC's messages are the same then, so the app can't notice it.
+- In VLC's player, `select` is play and pause. Never press it once VLC has the video.
+- VLC can pause by itself while a video opens. Never take a pause for someone's wish without `Player.heard`.
+- Send Stremio one length per video. When it changes by a second, or is empty for a moment, Stremio takes it for live television and switches its bar off.
 - aiohttp rewrites links (`%28` becomes `(`) and calls itself Python. Servers can refuse that with a 403. Ask for the links of add-ons with `media.fetch`, and make sessions with `media.new_session`.
 - Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. A change there can only be checked in the real Stremio, so keep those small and tell the owner that it is unchecked.
 - PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.

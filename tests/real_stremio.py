@@ -66,6 +66,7 @@ async def main():
         await step("seek", lambda: 199_000 < s.vlc.now() < 215_000)
         await send("mpv-set-prop", "aid", 2)
         await step("another audio track, at the same spot", lambda: s.vlc.count("open") == 2 and s.vlc.playing and 199_000 < s.vlc.now() < 225_000)
+        await s.settled()
         await s.vlc.press("pause")
         await hears("Stremio hears a pause on the TV", "pause", lambda paused: paused)
         await s.vlc.press("menu")

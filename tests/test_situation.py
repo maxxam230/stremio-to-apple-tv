@@ -30,6 +30,10 @@ class Messages(unittest.TestCase):
             (dict(trouble="confirm", state="loading"), "Does TV ask to open VLC?", ""),
             (dict(why="tv"), "Stopped on the TV", "Continue"),
             (dict(other=True), "VLC is playing something else", "Close it"),
+            (dict(closing=True, moving=True, state="loading"), "Closing the last video…", ""),
+            (dict(changing="audio", state="loading"), "Switching language…", ""),
+            (dict(changing="subtitles", state="loading"), "Changing subtitles…", ""),
+            (dict(changing="audio", state="playing"), "Playing on TV", ""),
             (dict(moving=True, state="loading"), "Moving to TV…", ""),
             (dict(state="loading"), "Loading on TV", ""),
             (dict(state="playing"), "Playing on TV", ""),
@@ -104,6 +108,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
 
     async def test_paused_by_anyone(self):
         s = await self.playing()
+        await s.settled()
         await s.vlc.press("pause")
         await self.shows("Paused on the TV")
 

@@ -21,7 +21,7 @@ class StremioKeys(threading.Thread):
         self.manager, self.loop = manager, loop
 
     def press(self, key):
-        future = asyncio.run_coroutine_threadsafe(self.manager.controls.do(*self.COMMANDS[key]), self.loop)
+        future = asyncio.run_coroutine_threadsafe(self.manager.controls.do(*self.COMMANDS[key], who="the keyboard"), self.loop)
         future.add_done_callback(lambda f: f.exception() and log("Keys:", f.exception()))
 
     def run(self):

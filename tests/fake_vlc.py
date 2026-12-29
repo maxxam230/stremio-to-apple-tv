@@ -32,6 +32,9 @@ class FakeVlc:
         self.media = False  # whether there has been a video since VLC opened. From then on it always answers.
         self.url, self.playing, self.at, self.stamp = None, False, 0, 0.0
         self.born = self.ended = 0.0
+        self.asks = 0  # seconds that the TV asks "Open in VLC?" before VLC gets a link
+        self.closing = None  # set while VLC closes its player screen
+        self.screen = True  # without it, a video has sound but no picture, and menu leaves VLC
 
     async def start(self):
         app = web.Application()
@@ -70,6 +73,7 @@ class FakeVlc:
     # -- what happens on the TV ----------------------------------------------
     def quit(self):
         self.open, self.url, self.playing, self.media = False, None, False, False
+        self.closing, self.screen = None, True
         for ws in list(self.sockets):
             if ws._req.transport:
                 ws._req.transport.abort()
@@ -87,21 +91,36 @@ class FakeVlc:
 
     async def link(self, link):
         """A vlc-x-callback link, which can carry subtitles."""
+        if self.asks:
+            wait, self.asks = self.asks, 0
+            self.jobs.append(asyncio.create_task(self.link_later(link, wait)))
+            return
         query = parse_qs(urlsplit(link).query)
         if "sub" in query:
             async with aiohttp.ClientSession() as session, session.get(query["sub"][0]) as r:
                 self.log.append(("subtitles", await r.text()))
         self.jobs.append(asyncio.create_task(self.show(query["url"][0])))
 
+    async def link_later(self, link, seconds):
+        await asyncio.sleep(seconds)
+        await self.link(link)
+
+    async def pause(self):
+        """VLC pauses by itself."""
+        self.move(False)
+        await self.push(type="pause", currentTime=self.now())
+
     async def show(self, url):
         self.log.append(("open", url))
-        if time.monotonic() - self.ended < self.CLOSES:
-            self.log.append(("no picture", None))
         async with aiohttp.ClientSession() as session, session.get(url, headers={"Range": "bytes=0-999"}) as r:
             self.log.append(("fetched", r.status))
         if not self.open:
             return
         # VLC says "play" as soon as it starts opening a link, before it knows whether there is a picture.
+        # This is also the only moment that it opens its screen, but not while the last one is still closing.
+        self.screen = not self.closing and time.monotonic() - self.ended >= self.CLOSES
+        if not self.screen:
+            self.log.append(("no picture", None))
         self.url = url
         self.move(False, 0)
         await self.push(type="play", currentTime=0)
@@ -117,23 +136,29 @@ class FakeVlc:
         """The video ends, or someone closes it with the remote."""
         if self.url:
             self.url, self.playing = None, False
+            self.closing = this = object()
             await asyncio.sleep(self.stop_takes)
-            self.ended = time.monotonic()
+            if self.closing is not this:
+                return  # it was closed in another way
+            self.closing, self.ended = None, time.monotonic()
+            self.log.append(("closed", None))
             await self.push(type="ended")
 
     async def press(self, button):
         """A button on the TV remote."""
         self.log.append(("button", button))
         if button == "home":
-            self.front = False
+            self.front, self.closing, self.ended = False, None, 0.0  # tvOS puts VLC to sleep, and its screens are gone
         elif button == "menu" and self.ignores:
             self.ignores -= 1
         elif button == "menu" and self.menu_works:
-            if self.url:
+            if self.url and self.screen:
                 self.jobs.append(asyncio.create_task(self.close()))  # the remote doesn't wait for it
             else:
                 self.log.append(("left VLC", None))
                 self.quit()
+        elif button == "select" and self.url:  # in VLC's player this is play and pause
+            await self.press("pause" if self.playing else "play")
         elif button in ("play", "pause") and self.url:
             self.move(button == "play")
             await self.push(type=button, currentTime=self.now())
@@ -181,7 +206,7 @@ class FakeVlc:
         elif kind == "ended":
             if self.crash_on == "ended" and self.url:
                 return self.crash(kind)
-            await self.close()
+            self.jobs.append(asyncio.create_task(self.close()))
         elif self.url and kind in ("play", "pause"):
             self.move(kind == "play")
             await self.push(type=kind, currentTime=self.now())

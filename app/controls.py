@@ -1,9 +1,11 @@
 """The one way to give a command: from the window, a phone, Stremio, the keyboard and Stremio's cast menu."""
-import asyncio
 import time
+
+from base import log
 
 CLASHES = {"pause", "play", "toggle", "skip", "seek", "stop", "reload", "next"}
 IN_CONTROL = 3  # seconds after a command on the laptop
+WHO = {"laptop": "the window", "phone": "a phone", "stremio": "Stremio"}
 
 
 class LaptopWins(Exception):
@@ -17,7 +19,6 @@ class Controls:
     def __init__(self, manager):
         self.manager = manager
         self.laptop = -99.0  # when the laptop last did something that can clash
-        self.insisting = None
 
     def player(self):
         """The Apple TV that commands are for: the one Stremio plays on, or else one that plays."""
@@ -29,21 +30,10 @@ class Controls:
     def took_over(self):
         """Someone did something on the laptop."""
         self.laptop = time.monotonic()
-        if self.insisting:
-            self.insisting.cancel()
-            self.insisting = None
 
-    async def insist(self, player, command):
-        """The TV remote did the opposite right after the laptop: give the command again, at most twice."""
-        times, sent = 0, time.monotonic()
-        while times < 2 and time.monotonic() - self.laptop < IN_CONTROL:
-            await asyncio.sleep(0.1)
-            if time.monotonic() - sent > player.vlc.LATE and player.state() == ("playing" if command == "pause" else "paused"):
-                times, sent = times + 1, time.monotonic()
-                await getattr(player, command)()
-
-    async def do(self, command, value=None, player=None, source="laptop"):
-        """Do this on the given Apple TV, or else on the one that plays. The source is laptop, phone or stremio (by itself)."""
+    async def do(self, command, value=None, player=None, source="laptop", who=""):
+        """Do this on the given Apple TV, or else on the one that plays. The source is laptop, phone or stremio (by itself).
+        Who is only for the log."""
         if command in CLASHES:
             if source == "laptop":
                 self.took_over()
@@ -58,9 +48,11 @@ class Controls:
         if command == "toggle":
             command = "pause" if player.state() == "playing" else "play"
         if command in ("play", "pause", "reload"):
+            if command == "pause":
+                log(f"{player.name}: paused from {who or WHO[source]}")
             await getattr(target, command)()
-            if source == "laptop" and command != "reload":
-                self.insisting = asyncio.create_task(self.insist(player, command))
+            if source == "laptop" and command != "reload":  # the TV remote can't undo it right away
+                player.insist(command, lambda: time.monotonic() - self.laptop < IN_CONTROL or command == "play" and player.settling())
         elif command == "stop":
             await target.halt()
         elif command == "skip":

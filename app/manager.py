@@ -1,6 +1,7 @@
 """Everything the app has: the Apple TVs, the phones, Stremio and updates."""
 import asyncio
 import os
+import time
 import uuid
 from asyncio import sleep
 
@@ -99,6 +100,8 @@ class Manager:
         facts = Facts(tvs=bool(self.players), stremio=f.state, cast=cast is not None, moving=f.moving, why=s.why if s else "")
         if player:
             facts.name, facts.paired, facts.vlc_open, facts.state = player.name, player.remote.paired, player.vlc.connected, player.state()
+            facts.changing = player.changing if player.settling() else ""
+            facts.closing = player.vlc.phase == "closing" and time.monotonic() - player.vlc.closing_at > 2
             facts.trouble, facts.detail, facts.other = player.trouble, player.detail, player.vlc.has_video and not player.vlc.ours
         return message(facts, phone)
 

@@ -1,6 +1,6 @@
 # How the app works
 
-This describes the code of version 1.2.1. Update it in the same commit as the code.
+This describes the code of version 1.2.2. Update it in the same commit as the code.
 
 ## In one picture
 
@@ -57,6 +57,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 ## One state per part
 
 - `Vlc.phase`: `idle`, `opening`, `loading`, `playing`, `paused` or `closing`. Only `Vlc.turn` changes it. `Vlc.why` says how the last video ended: `ended`, `tv`, `quit` or `app`.
+- `Player.paused`: whether someone wants it paused. Only a person changes it (`Player.wish`): in the window, on a phone, in Stremio, or with the TV remote during normal play (`Player.heard`). Until 5 seconds after a video is at its place (`Player.settling`), VLC can pause by itself. That counts as loading, and `Player.insist` sends `play` again, at most twice.
 - `Player.state()`: `loading`, `playing`, `paused` or `stopped`. It is worked out from `Vlc.phase` and from whether a video is being prepared, and never set.
 - `Session.stage`: `choosing`, `loading`, `playing` or `over`, for the video that Stremio plays.
 - `Vlc.receive` only believes in a video after `play` or `playing`, and in a picture once the time in the answers moves (`Vlc.started`). A video that ends before that has `why` `failed`.
@@ -66,15 +67,15 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 ## How long VLC stays open
 
-`Manager.warm_up` opens VLC when the app opens, and `Manager.release` closes it with `home` when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.make_room` opens VLC and closes the last video, and is the only place that does so before a new one. `Vlc.clear` presses `menu` once and waits up to 4 seconds for `ended`. If that doesn't come, `Player.close_video` opens VLC again instead of pressing more. The websocket's `ended` is only used when VLC certainly still plays. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
+`Manager.warm_up` opens VLC when the app opens, and `Manager.release` closes it with `home` when the app closes, but only if this app opened it, VLC still answers, and it has no video from somewhere else. In between, `Player.make_room` opens VLC and closes the last video, and is the only place that does so before a new one. `Vlc.clear` presses `menu` once and waits up to 12 seconds (`Vlc.PATIENCE`) until VLC says `ended`. That is the only proof that its screen is gone: a video that is sent sooner has sound but no picture. If it doesn't come, `Player.close_video` goes to the home screen and opens VLC again. The websocket's `ended` is only used when VLC still plays 4 seconds after `menu`, and for "Sound but no picture" (`Player.distrust`), because `menu` leaves VLC when it has no screen. `Vlc.ours` tells whether VLC's video came from this PC. When VLC quits right after a command, `Player.recover` opens it again, once a minute at most. The setting `sent` of a TV holds the length of the last video, so that a video from before a crash of the app can be closed.
 
 ## The laptop wins
 
-`Controls.do` knows where a command came from. For 3 seconds after pause, play, skip, seek or stop on the laptop, a command from a phone that clashes raises `LaptopWins`. When the TV remote does the opposite in that time, `Controls.insist` gives the command again, at most twice. What Stremio does while it is still choosing doesn't count as the laptop. `Vlc.receive` ignores an opposite answer for 0.7 seconds, because it can be a moment behind. Every answer to a command holds the real position, so that a phone can correct its bar.
+`Controls.do` knows where a command came from. For 3 seconds after pause, play, skip, seek or stop on the laptop, a command from a phone that clashes raises `LaptopWins`. When the TV remote does the opposite in that time, `Player.insist` gives the command again, at most twice. What Stremio does while it is still choosing doesn't count as the laptop. `Vlc.receive` ignores an opposite answer for 0.7 seconds, because it can be a moment behind. Every answer to a command holds the real position, so that a phone can correct its bar.
 
 ## Messages
 
-`Manager.message` collects the `Facts`, and `situation.message` picks the first situation that applies: a title, a line of text and at most one button. The window and the phones only show it. `Player.trouble` says what is wrong with a TV, and `Follower.state` how it is going with Stremio. When the link to Stremio drops, `Follower.look` keeps the video for 10 seconds, and `Follower.linked` goes on with it if Stremio's page still has it.
+`Manager.message` collects the `Facts`, and `situation.message` picks the first situation that applies: a title, a line of text and at most one button. The window and the phones only show it. `Player.changing` says why a video opens again (audio or subtitles), `Player.trouble` says what is wrong with a TV, and `Follower.state` how it is going with Stremio. When the link to Stremio drops, `Follower.look` keeps the video for 10 seconds, and `Follower.linked` goes on with it if Stremio's page still has it.
 
 ## Features, and where they are
 

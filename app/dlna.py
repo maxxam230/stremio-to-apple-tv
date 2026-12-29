@@ -54,7 +54,7 @@ async def act(controls, player, action, a):
             raise RuntimeError("Already playing on the TV, no need to cast")
         await player.cast()
     elif action == "Pause":
-        await controls.do("pause", player=player)
+        await controls.do("pause", player=player, who="Stremio")
     elif action == "Stop":
         player.stop()
     elif action == "Seek":

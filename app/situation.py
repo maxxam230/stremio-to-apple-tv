@@ -15,6 +15,8 @@ class Facts:
     state: str = "stopped"  # Player.state()
     why: str = ""  # why the video of Stremio's player stopped: ended, tv, app
     other: bool = False  # VLC has a video that didn't come from here
+    closing: bool = False  # VLC takes long to close the last video
+    changing: str = ""  # the video opens again for other audio or subtitles
     moving: bool = False  # another Apple TV was chosen during a video
 
 
@@ -62,6 +64,10 @@ def message(f, phone=False):
         return show("Stopped on the TV", "", "Continue", "play")
     if f.other and f.state == "stopped":
         return show("VLC is playing something else", "It didn’t come from this app.", "Close it", "close_other")
+    if f.closing and f.state == "loading":
+        return show("Closing the last video…")
+    if f.changing and f.state == "loading":
+        return show("Switching language…" if f.changing == "audio" else "Changing subtitles…")
     if f.moving:
         return show(f"Moving to {f.name}…")
     if f.state in ("loading", "playing"):

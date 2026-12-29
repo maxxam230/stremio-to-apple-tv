@@ -93,7 +93,6 @@ class Session:
     video: str
     at: float
     stage: str = "choosing"  # its subtitles and audio track, and then loading, playing or over
-    paused: bool = False
     length: int = 0
     tracks: list | None = None  # audio tracks, once Stremio's server has found them
     audio: str = ""
@@ -153,9 +152,10 @@ class Follower:
             await self.js("window.__tv && window.__tv.state({on: true, id: null, move: true})")
             return
         if self.session and before:
-            at, self.moving = before.place(), True
+            at, paused, self.moving = before.place(), before.paused, True
             await before.halt()
             self.player = self.target_player()
+            self.player.wish(paused)
             self.show(at)  # go on there
         else:
             player = self.target_player()
@@ -338,18 +338,19 @@ class Follower:
             if p.vlc.lost:
                 s.at = p.place()
             if s.stage != "choosing" and does in ("playing", "paused"):
-                s.stage, s.paused, s.at, self.moving = "playing", does == "paused", p.place(), False
+                s.stage, s.at, self.moving = "playing", p.place(), False
             elif s.stage == "loading" and does == "stopped":
-                s.stage, s.paused, self.moving = "over", True, False  # it could not start
+                s.stage, self.moving = "over", False  # it could not start
             elif s.stage == "playing" and does == "stopped" and not p.stopping:
-                s.stage, s.paused = "over", True
+                s.stage = "over"
                 length = p.length()
                 ended = p.vlc.why in ("ended", "tv") and length > 0 and length - s.at < 15000
                 log("the video ended" if ended else "the video was stopped" if p.vlc.why == "app" else "the video was stopped on the TV")
                 s.why = "ended" if ended else "app" if p.vlc.why == "app" else "tv"
                 p.forget()
-            state.update(time=round(s.at), duration=round(p.length() or s.length), paused=s.paused, ended=ended, tracks=s.tracks,
-                         loading=does == "loading" and s.stage != "choosing" and not s.paused)
+            paused = p.paused or s.stage == "over"
+            state.update(time=round(s.at), duration=round(p.length() or s.length), paused=paused, ended=ended, tracks=s.tracks,
+                         loading=does == "loading" and s.stage != "choosing" and not paused)
         await self.js(f"window.__tv && window.__tv.state({json.dumps(state)})")
 
     async def info_loop(self):
@@ -384,7 +385,6 @@ class Follower:
     def show(self, at):
         s = self.session
         s.stage, s.at, s.why = "loading", at, ""
-        self.player.hold = s.paused
         self.player.open(Video(s.video, *self.subs, s.audio), at)
 
     async def hear(self, m):
@@ -402,7 +402,7 @@ class Follower:
                 self.clear()
                 p.stop()  # waits a moment, because the next episode may follow
             elif kind == "pause":
-                await self.manager.controls.do("pause" if m["value"] else "play", source=source)
+                await self.manager.controls.do("pause" if m["value"] else "play", source=source, who="Stremio")
             elif kind in ("seek", "skip"):
                 await self.manager.controls.do(kind, m["to" if kind == "seek" else "by"], source=source)
             elif kind == "volume":
@@ -426,6 +426,7 @@ class Follower:
         old = self.player
         self.clear()
         self.player = player
+        player.wish(False)
         self.session = s = Session(m["id"], original(m["url"]), m["start"])
         if old and old is not player:
             await old.halt()
@@ -489,14 +490,13 @@ class Follower:
             return
 
     async def pause(self):
-        self.session.paused = True
         if self.session.stage != "over":
             await self.player.pause()
 
     async def play(self):
         s = self.session
-        s.paused = False
         if s.stage == "over":
+            self.player.wish(False)
             self.show(s.at)  # it was stopped on the TV
         else:
             await self.player.play()
@@ -514,13 +514,12 @@ class Follower:
         """Close the video and open it again at the same place."""
         s = self.session
         if s.stage != "choosing":
-            s.paused = s.paused and s.stage != "over"
-            self.player.shown = None
+            self.player.distrust()
             self.show(s.at)
 
     async def halt(self):
         s = self.session
-        s.stage, s.paused, s.why = "over", True, "app"
+        s.stage, s.why = "over", "app"
         self.poke.set()
         await self.player.halt()
 

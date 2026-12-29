@@ -109,8 +109,9 @@ class Stage:
             await runner.cleanup()
         for change in reversed(self.changes):
             change.stop()
-        if self.vlc.count("left VLC"):  # in no test at all
-            raise AssertionError(f"menu was pressed without a video, and that leaves VLC: {self.vlc.log}")
+        for word, what in (("left VLC", "menu was pressed without a video, and that leaves VLC"), ("no picture", "a video was sent too soon")):
+            if self.vlc.count(word):  # in no test at all
+                raise AssertionError(f"{what}: {self.vlc.log}")
 
     def film(self, name="one"):
         return f"{self.films}/{name}.mkv"
@@ -142,6 +143,12 @@ class Stage:
         await until(lambda: self.vlc.playing and (near is None or abs(self.vlc.now() - near) < 4000), seconds, f"VLC should play {near or ''}: {self.vlc.log[-6:]}")
         await self.shows("playing", near, seconds)
 
+    async def settled(self):
+        """The video plays for a while. From then on, a pause that this app didn't ask for comes from someone at the TV."""
+        await until(lambda: not self.player.is_preparing)
+        self.player.arrived = -99.0
+        await asyncio.sleep(0.2)
+
     async def knows_length(self):
         await until(lambda: self.player.vlc.duration > 0)
 
@@ -155,7 +162,7 @@ class Stage:
             elif "load.id" in code:
                 return self.on_page
             elif ".info()" in code:
-                return json.dumps({"id": self.number, "chosen": True, "settled": True, "subs": self.subs, "name": "A film"})
+                return json.dumps({"id": self.number, "chosen": True, "settled": self.subs is None, "subs": self.subs, "name": "A film"})
         self.follower.js, self.follower.on, self.follower.state = js, True, "on"
         self.jobs += [asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop())]
 
