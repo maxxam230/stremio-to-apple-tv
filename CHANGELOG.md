@@ -1,5 +1,14 @@
 # Changes
 
+## 1.2.2
+
+- You can drag the time bar, in the app's window and in Stremio. Before, the mouse didn't catch it, or Stremio switched its bar off.
+- After another language, the video goes on by itself. The app only says "Paused" when someone paused.
+- While the language or the subtitles change, the app says so.
+- The app waits until VLC has really closed the last video before it sends the next one. That should prevent sound without a picture.
+- "Sound but no picture? Start again" no longer leaves VLC.
+- The volume buttons are gone from the window and the phone. Use the slider in Stremio or the TV remote.
+
 ## 1.2.1
 
 - Switching the audio track, the next episode and stopping no longer close VLC by accident.

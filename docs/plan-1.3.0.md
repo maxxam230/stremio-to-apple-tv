@@ -9,7 +9,8 @@
 ## Task 0: what the owner saw in 1.2.0
 
 - [x] Written down in [bugs-1.2.0.md](bugs-1.2.0.md), and fixed in 1.2.1.
-- [ ] The owner tries 1.2.1 on their own Apple TV. What goes wrong there comes before everything below.
+- [x] The owner tried 1.2.1. See [bugs-1.2.1.md](bugs-1.2.1.md), fixed in 1.2.2.
+- [ ] The owner tries 1.2.2. What goes wrong there comes before everything below.
 
 ## Task 1: a video that can't play says so right away
 

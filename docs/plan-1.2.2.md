@@ -55,13 +55,13 @@ Don't fix anything yet. The causes were found from outside, in version 1.2.1 (`6
 
 **Files.** `app/vlc.py` (`_clear`, `until_closed`), `app/player.py` (`make_room`, `close_video`, `reload`, `prepare`), `app/follow.py` (`reload`), `app/situation.py`, `tests/fake_vlc.py`, `tests/test_playing.py`.
 
-- [ ] **Stand-in.** Add "plays without its screen": when a video comes too soon, it plays, and `menu` then leaves VLC, because there is no player to close. Today the stand-in only writes "no picture" down.
-- [ ] **Failing tests.** `stop_takes` of 0, 2, 3.5, 4.5, 5, 6 and 11 with another audio track, and one with the next episode: "no picture" stays 0, the video plays, and `menu` is pressed once. Then "Start again" on a video without its screen: it ends with a picture, at the same spot, playing.
-- [ ] **Fix, waiting.** `ended` is the only proof that VLC closed the video. Wait for it for up to 12 seconds, and keep `CLOSING` after it. Don't make the normal case slower: `measure.py` shows the same times as before.
-- [ ] **Fix, when `ended` doesn't come.** Don't send blindly. Go to the home screen of the TV, open VLC again through `prepare(True)`, and then send. This is the one exception to rule 3, because VLC hangs then. Write it in `CLAUDE.md`.
-- [ ] **Fix, "Start again".** Don't press `menu`: without a player screen that leaves VLC. Close with `ended` over the connection. That can make VLC quit, and `prepare` then opens it again. Give the existing way to close a video this choice, and don't write a second one.
-- [ ] **Message.** While it waits longer than 2 seconds: "Closing the last video…", in `situation.py`.
-- [ ] **Log.** "VLC closed the last video (1.3s)", or "VLC did not say that it closed the last video (12s)". This shows later whether the cause was right.
+- [x] **Stand-in.** Add "plays without its screen": when a video comes too soon, it plays, and `menu` then leaves VLC, because there is no player to close. Today the stand-in only writes "no picture" down.
+- [x] **Failing tests.** `stop_takes` of 0, 2, 3.5, 4.5, 5, 6 and 11 with another audio track, and one with the next episode: "no picture" stays 0, the video plays, and `menu` is pressed once. Then "Start again" on a video without its screen: it ends with a picture, at the same spot, playing.
+- [x] **Fix, waiting.** `ended` is the only proof that VLC closed the video. Wait for it for up to 12 seconds, and keep `CLOSING` after it. Don't make the normal case slower: `measure.py` shows the same times as before.
+- [x] **Fix, when `ended` doesn't come.** Don't send blindly. Go to the home screen of the TV, open VLC again through `prepare(True)`, and then send. This is the one exception to rule 3, because VLC hangs then. Write it in `CLAUDE.md`.
+- [x] **Fix, "Start again".** Don't press `menu`: without a player screen that leaves VLC. Close with `ended` over the connection. That can make VLC quit, and `prepare` then opens it again. Give the existing way to close a video this choice, and don't write a second one.
+- [x] **Message.** While it waits longer than 2 seconds: "Closing the last video…", in `situation.py`.
+- [x] **Log.** "VLC closed the last video (1.3s)", or "VLC did not say that it closed the last video (12s)". This shows later whether the cause was right.
 
 *Done when:* all these tests pass, and no test in the suite counts a "no picture".
 
@@ -73,18 +73,18 @@ Don't fix anything yet. The causes were found from outside, in version 1.2.1 (`6
 
 **Files.** `app/follow.py` (`show`, `tell`, `pause`, `play`), `app/player.py` (`_show`, `hold`, `confirm`, `recover`), `app/vlc.py` (`receive`), `app/controls.py`, `app/situation.py`, `tests/test_playing.py`, `tests/test_situation.py`.
 
-- [ ] **Failing tests.** In each of these the video ends up playing, and the window never says "Paused":
+- [x] **Failing tests.** In each of these the video ends up playing, and the window never says "Paused":
   - VLC pauses while it loads.
   - VLC pauses right after the jump to the old spot.
   - The same, and then a second language.
   - `select` arrives when the video already plays.
-- [ ] **Tests that must keep passing or are new.** Paused by the owner, then another language: it stays paused. Paused in the window, in Stremio or on the phone while it loads: it stays paused. Paused with the TV remote during normal play: "Paused on the TV". Pressing pause twice quickly: the last one wins.
-- [ ] **Fix, what someone wants.** Keep one value for "should it play or be paused", next to what VLC says. Only a person changes it: the window, the phone, Stremio, or the TV remote during normal play. `hold` comes from that value. Look at `session.paused`, `player.hold` and `vlc.was` first, and let this value **replace** what they do together. Don't add a fourth.
-- [ ] **Fix, a pause that nobody asked for.** From opening until 5 seconds after the jump, it counts as loading. Send `play` again, at most twice. `Controls.insist` already repeats a command: use or extend that. A person who pauses in those seconds always wins.
-- [ ] **Fix, select.** In `confirm`, ask VLC once more right before the press, and don't press when it has the video. A pause within 3 seconds after the press is the app's own.
-- [ ] **Stremio** hears "loading" in the meantime, and not "paused".
-- [ ] **Message.** "Switching language…" while the audio changes, and "Changing subtitles…" for subtitles. One place: `situation.py`.
-- [ ] **Log.** For every pause who asked: the window, the phone, Stremio, the TV, or nobody. With "nobody", add how long after opening it came.
+- [x] **Tests that must keep passing or are new.** Paused by the owner, then another language: it stays paused. Paused in the window, in Stremio or on the phone while it loads: it stays paused. Paused with the TV remote during normal play: "Paused on the TV". Pressing pause twice quickly: the last one wins.
+- [x] **Fix, what someone wants.** Keep one value for "should it play or be paused", next to what VLC says. Only a person changes it: the window, the phone, Stremio, or the TV remote during normal play. `hold` comes from that value. Look at `session.paused`, `player.hold` and `vlc.was` first, and let this value **replace** what they do together. Don't add a fourth.
+- [x] **Fix, a pause that nobody asked for.** From opening until 5 seconds after the jump, it counts as loading. Send `play` again, at most twice. `Controls.insist` already repeats a command: use or extend that. A person who pauses in those seconds always wins.
+- [x] **Fix, select.** In `confirm`, ask VLC once more right before the press, and don't press when it has the video. A pause within 3 seconds after the press is the app's own.
+- [x] **Stremio** hears "loading" in the meantime, and not "paused".
+- [x] **Message.** "Switching language…" while the audio changes, and "Changing subtitles…" for subtitles. One place: `situation.py`.
+- [x] **Log.** For every pause who asked: the window, the phone, Stremio, the TV, or nobody. With "nobody", add how long after opening it came.
 
 *Done when:* all of the above pass, and the tests about who is in charge (the laptop wins) are unchanged.
 
@@ -106,11 +106,11 @@ The owner wants to change the volume in Stremio only.
 
 ## Task 6: finish
 
-- [ ] `tests/run.py`, `node tests/bridge_test.js` and `tests/measure.py`. Compare the times with 1.2.1.
-- [ ] Read the whole change once more: duplicate methods, flags that nothing uses any more, personal information.
-- [ ] Update `docs/architecture.md`, and the traps in `CLAUDE.md`: a length may be sent to Stremio once, `select` is also play/pause, and `ended` is the only proof that VLC closed a video.
-- [ ] `CHANGELOG.md` in words for users. `VERSION` to 1.2.2 in the last commit, and push to `main`. The build makes the draft.
-- [ ] **Stop here.** Tell the owner that the draft is ready, and give them the checks from tasks 1 to 5 as one short list.
+- [x] `tests/run.py`, `node tests/bridge_test.js` and `tests/measure.py`. Compare the times with 1.2.1.
+- [x] Read the whole change once more: duplicate methods, flags that nothing uses any more, personal information.
+- [x] Update `docs/architecture.md`, and the traps in `CLAUDE.md`: a length may be sent to Stremio once, `select` is also play/pause, and `ended` is the only proof that VLC closed a video.
+- [x] `CHANGELOG.md` in words for users. `VERSION` to 1.2.2 in the last commit, and push to `main`. The build makes the draft.
+- [x] **Stop here.** Tell the owner that the draft is ready, and give them the checks from tasks 1 to 5 as one short list.
 
 ## Not in this version
 

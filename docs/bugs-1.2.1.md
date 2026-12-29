@@ -1,5 +1,7 @@
 # What went wrong in version 1.2.1, and what to change
 
+> **Bugs 1 to 4 and the volume are done in 1.2.2, on the stand-in.** Not yet confirmed on a real Apple TV. The sound on the PC is not built.
+
 > **For the agent that makes the next version.** The owner tried 1.2.1 on the real Apple TV on 29 December 2026. The tasks are in [plan-1.2.2.md](plan-1.2.2.md). Read `CLAUDE.md` first. Write a failing test before each fix. Never use the real Apple TV (rule 11), and never publish (rule 10). Bugs 1 to 4 and the volume are wanted. The sound on the PC is only a trial at first.
 
 What worked: updating from 1.2.0, starting, pausing from Stremio, the next episode, This PC and back, and VLC staying open after another language.
