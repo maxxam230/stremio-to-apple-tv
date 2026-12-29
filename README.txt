@@ -24,8 +24,7 @@ WHILE IT PLAYS
 - Use Stremio, the app's window or the Apple TV remote. They follow each other. The laptop goes
   first: for 3 seconds, a phone or the TV remote can't undo what you did there.
 - VLC stays open between videos. If someone stops the video on the TV, press Continue or Play.
-- The left and right arrow keys skip 30 seconds. Quick presses become one jump. Space pauses, and
-  in the app's window the up and down keys change the volume.
+- The left and right arrow keys skip 30 seconds. Quick presses become one jump. Space pauses.
 - The PC loads the next part in advance, about 64 MB. The lighter part of the time bar shows how far.
   Skips within that part are fast. The video always goes through the PC, also with Real-Debrid.
 - Pick subtitles and audio in Stremio or in the app. Each change opens the video again once.
@@ -35,7 +34,8 @@ WHILE IT PLAYS
   question stays, choose Open. If that doesn't work, the PC draws the subtitles into the picture,
   and then every skip is slower.
 - Subtitles that are inside the video file: use the Apple TV remote.
-- Volume needs an Apple TV that controls your TV or speakers. If nothing happens, use its remote.
+- Change the volume with the slider in Stremio or with the Apple TV remote. The slider only works
+  when the Apple TV controls your TV or speakers.
 - Leaving the video in Stremio stops it on the TV. Stremio remembers how far you watched.
 - Sound but no picture? Press the button at the top right, then Help and Start again.
 

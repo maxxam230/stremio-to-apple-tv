@@ -126,7 +126,7 @@ class Manager:
         if playing:
             ours = follower.session is not None and follower.player is playing
             now = {"tv": playing.tv["id"], "name": playing.name, "state": playing.state(), "time": int(playing.place()), "duration": int(playing.length()),
-                   "volume": playing.remote.paired, "ours": ours, "info": follower.info if ours else {"name": playing.vlc.title}, "reload": bool(playing.wanted),
+                   "ours": ours, "info": follower.info if ours else {"name": playing.vlc.title}, "reload": bool(playing.wanted),
                    "loaded": round(playing.source.loaded(), 2) if playing.source and playing.wanted and not playing.burned else 0,
                    "choices": follower.choices() if ours else None}
         return {

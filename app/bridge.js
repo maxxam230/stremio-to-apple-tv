@@ -7,7 +7,7 @@
   if (!shell) return;
   const rawPost = shell.postMessage.bind(shell), rawAdd = shell.addEventListener.bind(shell), rawRemove = shell.removeEventListener.bind(shell);
   const listeners = new Map();
-  const tv = window.__tv = { on: false, beat: 0, load: null, count: 1e6, volume: null, last: {}, pc: null, pcTime: 0 };
+  const tv = window.__tv = { on: false, beat: 0, load: null, count: 1e6, volume: null, last: {}, pc: null, pcTime: 0, length: 0, pcLength: 0 };
   const live = () => tv.on && Date.now() - tv.beat < 8000;
   const tell = message => { try { window.tvSend(JSON.stringify(message)); } catch { /* the app is closed */ } };
   const hear = text => { for (const cb of [...listeners.keys()]) try { cb({ data: text }); } catch { /* its own problem */ } };
@@ -63,6 +63,7 @@
     if (!Array.isArray(params)) return false;
     const [name, value] = params;
     if (method === 'mpv-command') {
+      if (name === 'loadfile' || name === 'stop') tv.length = tv.pcLength = 0;
       if (name === 'loadfile' && live()) { begin(params); return true; }
       if (name === 'loadfile') { tv.load = null; tv.pc = params; tv.pcTime = 0; }
       if (name === 'stop') tv.pc = null;
@@ -112,6 +113,10 @@
         if (args[1].name === 'volume' && !tv.load) tv.volume = args[1].data;
         if (args[1].name === 'time-pos' && tv.pc && args[1].data) tv.pcTime = args[1].data;
         if (tv.load && HIDDEN.has(args[1].name)) return;
+        if (args[1].name === 'duration') {
+          if (tv.length) return cb({ data: JSON.stringify({ ...JSON.parse(event.data), args: [args[0], { ...args[1], data: tv.length }] }) });
+          tv.pcLength = args[1].data || tv.pcLength;
+        }
       }
       if (tv.load && Array.isArray(args) && String(args[0]).startsWith('mpv-event-')) return;
       cb(event);
@@ -160,7 +165,12 @@
       prop('track-list', s.tracks);
     }
     const change = (name, data) => { if (tv.last[name] !== data) prop(name, data); };
-    if (s.duration > 0) change('duration', s.duration / 1000);
+    // Stremio takes a video whose length changes for live television, and switches its bar off. So it hears one length,
+    // from its own loadfile until the next one or a stop, also when the video goes to the PC and back.
+    if (s.duration > 0) {
+      tv.length = tv.length || tv.pcLength || s.duration / 1000;
+      change('duration', tv.length);
+    }
     if (s.time !== null) change('time-pos', s.time / 1000);
     change('paused-for-cache', s.loading);
     change('pause', s.paused);

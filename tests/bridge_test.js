@@ -1,11 +1,11 @@
 // Runs app/bridge.js with a stand-in for Stremio's page and its PC player: node tests/bridge_test.js
 const fs = require('fs'), path = require('path'), assert = require('assert');
-const sent = [], heard = {}, listeners = [];
+const sent = [], heard = {}, listeners = [], lengths = [];
 const webview = { postMessage: text => sent.push(JSON.parse(text).args), addEventListener: (_, cb) => listeners.push(cb), removeEventListener() {} };
 const window = { chrome: { webview }, addEventListener() {}, tvSend() {} };
 window.top = window;
 new Function('window', 'location', 'document', fs.readFileSync(path.join(__dirname, '..', 'app', 'bridge.js'), 'utf8'))(window, { hash: '#/player' }, { querySelectorAll: () => [] });
-window.chrome.webview.addEventListener('message', e => { const [name, value] = JSON.parse(e.data).args; if (name === 'mpv-prop-change') heard[value.name] = value.data; });
+window.chrome.webview.addEventListener('message', e => { const [name, value] = JSON.parse(e.data).args; if (name === 'mpv-prop-change') { heard[value.name] = value.data; if (value.name === 'duration') lengths.push(value.data); } });
 const send = (method, ...params) => window.chrome.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [method, params] }));
 const tv = window.__tv, on = { on: true, id: null };
 
@@ -26,3 +26,23 @@ for (const [what, state] of [['stopped on the TV', { paused: true }], ['still lo
   send('mpv-set-prop', 'pause', true);
   assert.deepStrictEqual(sent, [['mpv-set-prop', ['pause', true]]], what + ': the pause button works on the PC');
 }
+
+// Stremio takes a video whose length changes for live television, and switches its bar off.
+const says = duration => tv.state({ on: true, id: tv.load.id, time: 90000, duration, paused: false, loading: false });
+const pc = data => listeners.forEach(cb => cb({ data: JSON.stringify({ args: ['mpv-prop-change', { name: 'duration', data }] }) }));
+const hears = (what, ...right) => { assert.deepStrictEqual(lengths.splice(0).filter((x, i, all) => x !== all[i - 1]), right, what); };
+const load = () => { tv.state(on); send('mpv-command', 'loadfile', 'http://127.0.0.1/film.mkv', 'replace', '-1', 'start=+60'); lengths.length = 0; };
+load(); says(0); says(7200400); says(7201100);
+hears('one length for a video', 7200.4);
+tv.state({ on: false, here: true }); pc(null); pc(7201.1);
+hears('the same one on the PC', 7200.4);
+tv.state({ on: true, id: null, move: true }); says(7202000);
+hears('and back on the TV', 7200.4);
+load(); says(7201100);
+hears('a new video has its own length', 7201.1);
+tv.state({ on: false }); tv.on = false;
+send('mpv-command', 'loadfile', 'http://127.0.0.1/live.mkv', 'replace', '-1'); lengths.length = 0;
+pc(100); pc(110);
+hears('on the PC alone nothing changes', 100, 110);
+tv.state({ on: true, id: null, move: true }); says(7000000);
+hears('from the PC to the TV', 110);

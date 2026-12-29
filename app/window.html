@@ -20,7 +20,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 h1{font-size:42px;line-height:1.02;letter-spacing:-.025em;font-weight:700;text-wrap:balance}
 .ep{margin-top:8px;font-size:17px;color:#ddd4ea}
 .bar{position:relative;padding:0 24px;margin-top:44px}
-.track{position:relative;height:8px;border-radius:4px;background:#ffffff2e}.track i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:#ffffff38}.track em{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--accent)}
+.track{position:relative;pointer-events:none;height:8px;border-radius:4px;background:#ffffff2e}.track i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:#ffffff38}.track em{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--accent)}
 .knob{position:absolute;top:50%;width:22px;height:22px;margin:-11px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0008}
 .tip{position:absolute;bottom:20px;transform:translateX(-50%);background:#fff;color:#191227;font-weight:700;border-radius:9px;padding:4px 10px;font-variant-numeric:tabular-nums}
 .times{display:flex;justify-content:space-between;margin-top:10px;color:var(--dim);font-size:15px;font-variant-numeric:tabular-nums}
@@ -29,10 +29,9 @@ h1{font-size:42px;line-height:1.02;letter-spacing:-.025em;font-weight:700;text-w
 .keys .play{width:84px;height:84px;background:var(--accent);color:var(--ink)}.keys .play svg{width:40px;height:40px;fill:currentColor;stroke:none}
 .keys small{font-size:14px;font-weight:700}
 .jump{position:relative}.jump svg{width:44px;height:44px;stroke-width:1.5}.jump small{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;padding-top:2px}
-.pick{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:0 16px}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 16px}
 .pick>*{background:var(--panel);border-radius:14px;padding:11px 12px;display:flex;align-items:center;gap:10px;text-align:left;height:62px}
 .pick span{display:block;font-size:13px;color:var(--dim)}.pick strong{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vol{justify-content:space-between!important;padding:6px!important}.vol button{width:44px;height:48px;border-radius:11px;background:var(--raise);display:grid;place-items:center;font-size:24px}.vol svg{color:var(--dim)}
 .next{margin:8px 16px 16px;background:var(--panel);border-radius:14px;display:flex;align-items:center;gap:14px;padding:8px;text-align:left}
 .next .th{width:104px;height:60px;border-radius:9px;overflow:hidden;flex:none}.next .th svg{width:100%;height:100%;display:block}.next div:nth-child(2){flex:1}
 .next span{color:var(--dim);font-size:14px;display:block}.next strong{font-weight:600}.go{width:44px;height:44px;display:grid;place-items:center;margin-right:4px}
@@ -51,7 +50,7 @@ button:disabled{opacity:.38;cursor:default}:focus-visible{outline:3px solid #fff
 .art img{width:100%;height:100%;object-fit:cover;object-position:center 22%;display:block}
 .gear{margin-left:auto}.pick{margin-bottom:16px}.pick:has(+ .next:not([hidden])){margin-bottom:8px}.next{margin-top:0}
 .tvs{overflow-x:auto;scrollbar-width:none}.tvs button{white-space:nowrap}.gear{flex:none}
-.tvs b.off{background:#8b809c}.gear:hover,.keys .side:hover:not(:disabled),.vol button:hover:not(:disabled){background:#3b3153}
+.tvs b.off{background:#8b809c}.gear:hover,.keys .side:hover:not(:disabled){background:#3b3153}
 .pick>button:hover:not(:disabled),.next:hover{background:#282039}.play:hover{background:#c3a6ff!important}
 h1{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;padding-bottom:.16em}
 .ep{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -87,7 +86,7 @@ html:not(.phone) .ready{grid-row:2/-1;padding-bottom:12vh}html:not(.phone) .read
 @media (max-height:720px){.phone .art{height:380px}.phone h1{font-size:32px}.phone .bar{margin-top:30px}.phone .keys{margin:4px 0 14px}.phone .keys .play{width:72px;height:72px}}
 .phone .art::after{background:linear-gradient(#110d1b88 0,#110d1b22 18%,#110d1ba0 50%,#110d1be8 78%,var(--bg) 100%)}
 .keys button{flex:none}
-@media (max-width:400px){.keys{gap:14px}.pick{padding:0 12px}.pick .ic{display:none}.phone .vol{gap:4px}}
+@media (max-width:400px){.keys{gap:14px}.pick{padding:0 12px}.pick .ic{display:none}}
 @media (max-width:360px){.keys{gap:8px}.keys button{width:52px;height:52px}}
 @media (prefers-reduced-motion:reduce){.live i{animation:none}}
 .tabs{display:flex;gap:4px;padding:4px;margin:4px 0 14px;border-radius:14px;background:#171023}.tabs button{flex:1;position:relative;padding:9px 6px;border-radius:11px;color:var(--dim);font-weight:600;font-size:15px;white-space:nowrap}.tabs button[aria-selected=true]{background:#463a66;color:var(--text)}
@@ -104,7 +103,7 @@ html:not(.phone) .ready{grid-row:2/-1;padding-bottom:12vh}html:not(.phone) .read
 <div class="bar"><input id="bar" type="range" min="0" max="1" step="1000" value="0" aria-label="Position"><div class="track"><i id="loaded"></i><em id="done"></em><span class="knob" id="knob"></span><span class="tip" id="tip" hidden></span></div><div class="times"><span id="time">0:00</span><span id="left"></span></div></div>
 <div class="keys"><button class="side" id="stop" aria-label="Stop" title="Stop"></button><button class="jump" id="back" aria-label="Back 30 seconds" title="Back 30 seconds"></button><button class="play" id="toggle" aria-label="Pause"></button><button class="jump" id="fwd" aria-label="Forward 30 seconds" title="Forward 30 seconds"></button><button class="side" id="skip" aria-label="Next episode" title="Next episode"></button></div>
 <div class="problem" id="problem" role="alert" hidden><span id="problemText"></span><button class="b" id="problemDo" hidden></button></div>
-<div class="pick"><button id="subs"><span class="ic"></span><div><span>Subtitles</span><strong id="subName"></strong></div></button><button id="audio"><span class="ic"></span><div><span>Audio</span><strong id="audioName"></strong></div></button><div class="vol"><button id="down" aria-label="Volume down">−</button><span class="ic"></span><button id="up" aria-label="Volume up">+</button></div></div>
+<div class="pick"><button id="subs"><span class="ic"></span><div><span>Subtitles</span><strong id="subName"></strong></div></button><button id="audio"><span class="ic"></span><div><span>Audio</span><strong id="audioName"></strong></div></button></div>
 <button class="next" id="next"><div class="th" id="thumb"></div><div><span>Next episode</span><strong id="nextName"></strong></div><div class="go"></div></button>
 </div>
 <div id="shade" class="shade" hidden></div>
@@ -150,7 +149,7 @@ const language = code => { if (!code) return ''; if (/^(und|mul|zxx)$/i.test(cod
 const CLOSE = I('<path d="M6 6l12 12M18 6 6 18"/>');
 $('gear').innerHTML = gear + '<i class="dot" id="dot" hidden></i>'; const BIG = I('<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>'), SMALL = I('<path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>'); $('full').innerHTML = BIG; $('back').innerHTML = back + '<small>30</small>'; $('fwd').innerHTML = fwd + '<small>30</small>';
 $('stop').innerHTML = I('<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>'); $('skip').innerHTML = I('<path d="M6 5.5v13l9.5-6.5z" fill="currentColor"/><path d="M18.5 5.5v13"/>');
-const icons = [I('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 11h4M14 11h3M7 15h7"/>'), I('<path d="M4 10v4M8 6.5v11M12 9v6M16 4.5v15M20 10v4"/>'), I('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6"/>')];
+const icons = [I('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 11h4M14 11h3M7 15h7"/>'), I('<path d="M4 10v4M8 6.5v11M12 9v6M16 4.5v15M20 10v4"/>')];
 document.querySelectorAll('.ic').forEach((e, i) => { e.innerHTML = icons[i]; }); document.querySelector('.go').innerHTML = play;
 document.querySelectorAll('.close').forEach(e => { e.innerHTML = CLOSE; });
 
@@ -203,7 +202,7 @@ function draw() {
   const start = n.state === 'paused' || stopped;
   if (changed('toggle', start)) { $('toggle').innerHTML = start ? play : pause; $('toggle').setAttribute('aria-label', start ? 'Play' : 'Pause'); }
   $('toggle').title = m.do === 'play' ? m.button : ''; // the big button does the same as the one of the message
-  $('back').disabled = $('fwd').disabled = stopped; $('stop').disabled = stopped; $('up').disabled = $('down').disabled = !n.volume;
+  $('back').disabled = $('fwd').disabled = stopped; $('stop').disabled = stopped;
   $('problem').hidden = !m.problem; text('problemText', m.text); text('problemDo', m.button); $('problemDo').hidden = !m.button;
   const next = c && info.next; $('skip').disabled = !next; $('next').hidden = !next;
   if (next && changed('next', [next, art])) {
@@ -283,7 +282,7 @@ async function scan() {
 
 // -- buttons and keys ---------------------------------------------------------
 const jump = by => () => { if (s.now) { s.now.time = Math.max(0, Math.min(s.now.duration || Infinity, place() + by)); got = performance.now(); tick(); control({ do: 'skip', by }); } };
-const act = { toggle: () => control({ do: s.now.state === 'paused' || s.now.state === 'stopped' ? 'play' : 'pause' }), back: jump(-30000), fwd: jump(30000), up: () => control({ do: 'volume_up' }), down: () => control({ do: 'volume_down' }) };
+const act = { toggle: () => control({ do: s.now.state === 'paused' || s.now.state === 'stopped' ? 'play' : 'pause' }), back: jump(-30000), fwd: jump(30000) };
 for (const [id, f] of Object.entries(act)) $(id).onclick = f;
 $('stop').onclick = () => control({ do: 'stop' }); $('skip').onclick = $('next').onclick = () => control({ do: 'next' });
 $('reload').onclick = () => { control({ do: 'reload' }); open(''); };
@@ -316,7 +315,7 @@ const go = (b, words) => async () => {
 };
 $('main').onclick = go($('main'), 'more'); $('problemDo').onclick = go($('problemDo'), 'problemText');
 $('picture').onload = () => { $('picture').hidden = false; $('scene').hidden = true; }; $('picture').onerror = () => { $('picture').hidden = true; $('scene').hidden = false; };
-const KEYS = { ' ': 'toggle', ArrowLeft: 'back', ArrowRight: 'fwd', ArrowUp: 'up', ArrowDown: 'down' };
+const KEYS = { ' ': 'toggle', ArrowLeft: 'back', ArrowRight: 'fwd' };
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') return sheet === 'update' && s && s.updating !== null ? undefined : open('');
   if ((e.key === 'f' || e.key === 'F') && !PHONE && !sheet && !e.ctrlKey && !e.altKey && !e.metaKey) return full();

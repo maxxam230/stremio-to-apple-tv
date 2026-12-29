@@ -360,7 +360,8 @@ class Phone(unittest.IsolatedAsyncioTestCase):
     async def test_only_what_a_phone_may_do(self):
         _, key = await self.pair()
         self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": "pause"}))[0], 409)  # allowed, but there is no TV
-        self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": "update"}))[0], 403)
+        for refused in ("update", "volume_up", "volume_down"):
+            self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": refused}))[0], 403)
         self.assertEqual((await self.ask(f"/phone/{key}/target", {"id": "unknown"}))[0], 403)
         for path in ("manage", "status"):
             self.assertEqual((await self.ask(f"/phone/{key}/{path}", {}))[0], 404)
@@ -417,6 +418,16 @@ class Config(unittest.TestCase):
             base.CONFIG_FILE.write_text('{"tvs": [')
             self.assertEqual(base.load_config(), {"tvs": []})
             self.assertEqual((Path(folder) / "c.damaged").read_text(), '{"tvs": [')
+
+
+class Window(unittest.TestCase):
+    page = (Path(__file__).parent.parent / "app" / "window.html").read_text("utf-8")
+
+    def test_the_line_lets_the_mouse_through_to_the_slider(self):
+        self.assertRegex(self.page, r"\.track\{[^}]*pointer-events:none")
+
+    def test_no_volume(self):
+        self.assertNotRegex(self.page, r"(?i)volume|id=\"(up|down)\"|\.vol\b|ArrowUp")
 
 
 class Port(unittest.TestCase):

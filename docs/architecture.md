@@ -90,6 +90,10 @@ Every command goes through `Controls.do`. It gives it to the `Follower` when the
 
 **Several Apple TVs.** `config["target"]` is the chosen one, or `"pc"`. `Follower.choose` moves a playing video, at the same spot. With "This PC", Stremio goes on first, and then the TV closes its video.
 
+**The bar.** In the window, `#bar` is an invisible slider under the drawn line (`.track`), which lets the mouse through. Stremio only hears one length per video (`tv.length` in `bridge.js`), also when the video goes to the PC and back: it takes a changing length for live television.
+
+**Volume.** Only from Stremio: its slider, and the up and down keys during a cast. `Player.volume` presses the buttons of the remote.
+
 **Phone remote.** `Phones.invite` makes a QR code with a code that works once, for 10 minutes. The phone trades it for its own key; the PC only stores a fingerprint. Only the PC's own subnets get in, and the Host header is checked. `Phones.status` leaves out links and the log, and `Phones.command` only lets `CONTROLS` through.
 
 **Updates.** `update.Updates` looks at the start, sooner again after a failure, and every hour, and `look` always answers in words. `update.check` reads the latest published GitHub release. The download has to match the size and SHA-256 that GitHub lists, and may only come from GitHub. `swap` renames the running .exe to "(previous)".

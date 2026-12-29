@@ -13,13 +13,13 @@
 
 Don't fix anything yet. The causes were found from outside, in version 1.2.1 (`61e9da8`) and the source of VLC 3.7.4. Check each one against the code as it is now.
 
-- [ ] `tests/run.py` passes before you change anything.
-- [ ] **Bar in the window:** `.track` comes after `#bar` in `window.html`, lies on top of it, and has no `pointer-events: none`.
-- [ ] **Bar in Stremio:** `Follower.tell` can report two lengths for one video. First the one from `Follower.probe`, later the one that `Player._show` puts in `lengths`. `tv.state` in `bridge.js` passes both on.
-- [ ] **No picture:** `Vlc._clear` goes on after `until_closed(4)` and `CLOSING`, also when VLC never said `ended`. Try it with `Stage(stop_takes=5)`, a film, and `stremio("audio", track=2)`: `s.vlc.count("no picture")` is 1.
-- [ ] **Paused:** play a film, switch the audio, and let the stand-in pause right after the `seekTo` (`s.vlc.move(False)`, then push `pause`). The app stays on "Paused on the TV". Switch again: now the app itself sends `pause`, because `Follower.show` copies `session.paused` into `player.hold`.
-- [ ] **Volume:** list every place that uses it, and check it against Task 5.
-- [ ] Write the result under "What Task 0 found" at the end, one line per cause. **If a cause doesn't hold, tell the owner before you fix that bug.** Go on with the others.
+- [x] `tests/run.py` passes before you change anything.
+- [x] **Bar in the window:** `.track` comes after `#bar` in `window.html`, lies on top of it, and has no `pointer-events: none`.
+- [x] **Bar in Stremio:** `Follower.tell` can report two lengths for one video. First the one from `Follower.probe`, later the one that `Player._show` puts in `lengths`. `tv.state` in `bridge.js` passes both on.
+- [x] **No picture:** `Vlc._clear` goes on after `until_closed(4)` and `CLOSING`, also when VLC never said `ended`. Try it with `Stage(stop_takes=5)`, a film, and `stremio("audio", track=2)`: `s.vlc.count("no picture")` is 1.
+- [x] **Paused:** play a film, switch the audio, and let the stand-in pause right after the `seekTo` (`s.vlc.move(False)`, then push `pause`). The app stays on "Paused on the TV". Switch again: now the app itself sends `pause`, because `Follower.show` copies `session.paused` into `player.hold`.
+- [x] **Volume:** list every place that uses it, and check it against Task 5.
+- [x] Write the result under "What Task 0 found" at the end, one line per cause. **If a cause doesn't hold, tell the owner before you fix that bug.** Go on with the others.
 
 ## Task 1: drag the bar in the app's window
 
@@ -27,9 +27,9 @@ Don't fix anything yet. The causes were found from outside, in version 1.2.1 (`6
 
 **Files.** `app/window.html`, `tests/test_app.py`.
 
-- [ ] **Failing test.** Check in `window.html` that `.track` lets the mouse through. Also try it once for real: open the page of a `Stage` in Edge, press in the middle of the line, drag, wait a second, and let go. Before the fix nothing moves.
-- [ ] **Fix.** Add `pointer-events:none` to `.track`. Don't write your own dragging: `#bar` already does it, and `dragging` already stops live updates from moving the bar back.
-- [ ] Try the same from the knob, during live updates, in the wide layout and in the narrow one.
+- [x] **Failing test.** Check in `window.html` that `.track` lets the mouse through. Also try it once for real: open the page of a `Stage` in Edge, press in the middle of the line, drag, wait a second, and let go. Before the fix nothing moves.
+- [x] **Fix.** Add `pointer-events:none` to `.track`. Don't write your own dragging: `#bar` already does it, and `dragging` already stops live updates from moving the bar back.
+- [x] Try the same from the knob, during live updates, in the wide layout and in the narrow one.
 
 *Done when:* the bar and the time follow the mouse, and VLC gets exactly one `seekTo`, on release.
 
@@ -41,9 +41,9 @@ Don't fix anything yet. The causes were found from outside, in version 1.2.1 (`6
 
 **Files.** `app/bridge.js` (`tv.state`), `tests/bridge_test.js`.
 
-- [ ] **Failing test.** After one `loadfile`: a state with `duration: 7200400`, then one with `7201100`. Stremio must hear one length, 7200.4. After a new `loadfile` it hears the new length.
-- [ ] **Fix.** Remember on `tv.load` that a length was sent, and don't send another one for that video. `begin` makes a new `tv.load`, so that resets it by itself. Leave the length in Python as it is: the app's own bar and the end of a video use the best one.
-- [ ] Check `here()` and picking the TV again during a video: the length has to arrive again after a new `begin`.
+- [x] **Failing test.** After one `loadfile`: a state with `duration: 7200400`, then one with `7201100`. Stremio must hear one length, 7200.4. After a new `loadfile` it hears the new length.
+- [x] **Fix.** Remember on `tv.load` that a length was sent, and don't send another one for that video. `begin` makes a new `tv.load`, so that resets it by itself. Leave the length in Python as it is: the app's own bar and the end of a video use the best one.
+- [x] Check `here()` and picking the TV again during a video: the length has to arrive again after a new `begin`.
 
 *Done when:* both tests pass, and `tests/real_stremio.py` still does, if Stremio may be opened on this PC.
 
@@ -96,11 +96,11 @@ The owner wants to change the volume in Stremio only.
 
 **Files.** `app/window.html`, `app/manager.py`, `app/phone.py`, `README.txt`, `docs/architecture.md`, `docs/plan-1.3.0.md`, tests.
 
-- [ ] **Failing tests.** The window has no `up` and `down` button. A phone that sends `volume_up` is refused. Stremio's own volume slider still reaches the remote.
-- [ ] **Remove** the buttons, `up` and `down` in `act` and `KEYS`, their styles, `volume` in the status of `manager.py`, and both commands in `phone.py`'s `CONTROLS`. The phone shows the same page, so it goes there too.
-- [ ] **Keep** the slider in Stremio (`follow.py`), the up and down keys while Stremio is in front (`keys.py`), and `Player.volume`.
-- [ ] Check that subtitles and audio still look right in that row, in the narrow and the wide window.
-- [ ] Update `README.txt`, and remove the volume line from `docs/plan-1.3.0.md`.
+- [x] **Failing tests.** The window has no `up` and `down` button. A phone that sends `volume_up` is refused. Stremio's own volume slider still reaches the remote.
+- [x] **Remove** the buttons, `up` and `down` in `act` and `KEYS`, their styles, `volume` in the status of `manager.py`, and both commands in `phone.py`'s `CONTROLS`. The phone shows the same page, so it goes there too.
+- [x] **Keep** the slider in Stremio (`follow.py`), the up and down keys while Stremio is in front (`keys.py`), and `Player.volume`.
+- [x] Check that subtitles and audio still look right in that row, in the narrow and the wide window.
+- [x] Update `README.txt`, and remove the volume line from `docs/plan-1.3.0.md`.
 
 **The owner checks:** the − and + are gone on the PC and the phone. The volume slider in Stremio still works.
 
@@ -126,4 +126,10 @@ The owner wants to change the volume in Stremio only.
 
 ## What Task 0 found
 
-(to fill in)
+Checked on 29 December 2026 in `61e9da8`, on the stand-in. All 124 tests passed before. **Every cause holds.**
+
+- **Bar in the window:** holds. With a real mouse in Edge, dragging the line and the knob did nothing, and VLC got no `seekTo`.
+- **Bar in Stremio:** holds. With a VLC that knows the length right away, Stremio was told 600000 and then 601700. In Stremio's `ShellVideo.js` this counts as live television. More than the report says: Stremio goes on comparing after "This PC" and back, and a length that is empty for a moment also switches the bar off. So the length has to stay the same there too.
+- **No picture:** holds. With `stop_takes=5`: 1 time "no picture", and the window says "Playing on TV".
+- **Paused:** holds. One pause that nobody asked for stayed on "Paused on the TV", Stremio heard "paused", and the next switch was paused by the app itself.
+- **Volume:** Task 5 has every place, except the keys in `README.txt`, a test that sends `volume_up` from a phone, and the rejected idea in `plan-1.3.0.md`, which can stay.

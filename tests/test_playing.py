@@ -230,14 +230,19 @@ class TheLaptopWins(OnStage):
                 await self.do(command, value, source="phone")
         await asyncio.sleep(0.3)
         self.assertFalse(s.vlc.playing)
-        await self.do("volume_up", source="phone")
-        self.assertEqual(s.vlc.log[-1], ("button", "volume_up"))
 
     async def test_stremio_counts_as_the_laptop(self):
         s = await self.playing()
         await s.stremio("pause", value=True)
         with self.assertRaises(controls.LaptopWins):
             await self.do("play", source="phone")
+
+    async def test_the_volume_slider_in_stremio(self):
+        s = await self.playing()
+        for up, button in ((True, "volume_up"), (False, "volume_down")):
+            await s.stremio("volume", up=up)
+            self.assertEqual(s.vlc.log[-1], ("button", button))
+        self.assertNotIn("volume", s.now)
 
     async def test_a_track_that_stremio_picks_does_not_count(self):
         s = await self.playing()

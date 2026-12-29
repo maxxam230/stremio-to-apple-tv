@@ -45,7 +45,6 @@ Files: `situation.py`, `player.py`, `window.html`, tests. Keep it calm: no extra
 - [ ] **Play and pause react at once**, like the time bar does now. The answer corrects it. Mostly noticeable on a phone, which hears news only every 0.2 seconds.
 - [ ] **"Ends at 22:41"** next to the time that is left.
 - [ ] **The time under the mouse** on the time bar. Now it only shows while dragging.
-- [ ] **Volume**: a short "Volume up" or "Volume down", because the app can't know the real volume.
 - [ ] **Help tab**: the keys that work (space, arrows, F).
 - [ ] Show the owner pictures of the window and the phone page before going on.
 

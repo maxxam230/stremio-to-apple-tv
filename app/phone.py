@@ -22,7 +22,7 @@ import base
 CODE_LIFE = 600
 MAX_PICTURE = 8 * 1024 * 1024
 KINDS = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android phone"))
-CONTROLS = {"pause", "play", "skip", "volume_up", "volume_down", "seek", "stop", "reload", "next", "subs", "delay", "audio"}
+CONTROLS = {"pause", "play", "skip", "seek", "stop", "reload", "next", "subs", "delay", "audio"}
 HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
 
 PAIR_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Stremio remote</title>
