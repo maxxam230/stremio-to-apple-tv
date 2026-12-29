@@ -72,6 +72,10 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 
 **The cast menu.** When Stremio can't be followed, the app still poses as a DLNA TV that only this PC sees. `Player.casting` takes the original link out of the converted one.
 
+## The tests
+
+`tests/only_this_pc.py` locks the network: every test file imports it first, and nothing can reach another device. `tests/test_app.py` holds the tests of the separate parts. `tests/fake_vlc.py` behaves like VLC 3.7.4, and `tests/measure.py` times the player on it.
+
 ## The settings file
 
 `%APPDATA%\stremio-appletv.json`, or the path in the environment variable `CONFIG`. It holds `tvs` (id, name, identifier, address, credentials, port, link_failures), `target`, `phones` (id, name, key fingerprint), `pc` (part of the PC's network name), `stremio_port`, `window` and `ignored_update`. The pairing keys in it are secret.

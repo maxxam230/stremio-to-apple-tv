@@ -71,4 +71,4 @@ async def beat(app):
 async def end(r): await push({'type':'ended'}); st.update(url=None,playing=False); st['log'].append(['closed on tv']); return web.Response()
 async def logs(r): return web.json_response(st)
 a=web.Application(); a.router.add_post('/_deeplink',deeplink); a.router.add_get('/_log',logs); a.router.add_get('/_end',end); a.router.add_get('/_remote',remote); a.on_startup.append(beat); a.router.add_get('/',root); a.router.add_get('/_launch',launch); a.router.add_get('/_menu',menu)
-web.run_app(a,port=int(sys.argv[1]),print=None)
+web.run_app(a,host="127.0.0.1",port=int(sys.argv[1]),print=None)

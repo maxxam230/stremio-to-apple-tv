@@ -1,6 +1,8 @@
 # Plan for version 1.2.0
 
-> **For the agent that picks this up:** read `CLAUDE.md` and `docs/architecture.md` first. The owner has agreed to this plan, so you can build it without asking for a go. Work from top to bottom and tick the boxes. After each task: run the tests, commit, push, and let the owner check the lines under "On the real Apple TV". Stop for the owner where a task says so.
+> **For the agent that picks this up:** read `CLAUDE.md` and `docs/architecture.md` first. The owner has agreed to this plan, so you can build it without asking for a go. Work from top to bottom and tick the boxes. After each task: run the tests and `tests/measure.py`, check the lines under "On the stand-in", commit, push, and tell the owner what changed. Stop for the owner where a task says so.
+>
+> **Never connect to or test on the owner's real Apple TV** (rule 11 in `CLAUDE.md`). The owner decided this on 29 December 2026. Add what the stand-in can't show to "Not checked on a real Apple TV" at the end.
 
 **Goal:** VLC stays open for as long as the app is open, the app always says clearly what is going on, and the laptop is in charge.
 
@@ -13,26 +15,41 @@ Done and on `main`:
 - [x] 1.0.0, 1.1.0 and 1.1.1 are published. 1.1.1 is the newest.
 - [x] `helper.py` (1,800 lines) is split into the parts in `app/`. Behaviour is unchanged. 23 tests pass.
 - [x] IntelliJ project with run buttons (`docs/intellij.md`). Made by hand, **not yet opened in a real IntelliJ**.
-- [x] `CLAUDE.md`, `docs/architecture.md`, and a stand-in for VLC (`tests/fake_vlc.py`, no test uses it yet).
+- [x] `CLAUDE.md`, `docs/architecture.md`, and a stand-in for VLC (`tests/fake_vlc.py`).
 
 Nothing else of 1.2.0 is built. Everything below is design, not code.
 
 What the owner saw on real hardware:
 
-- 1.0.0: another audio track, the next episode, and one 30-second skip dropped to the Apple TV home screen, and VLC didn't come back. 1.1.0 should fix this. **Not yet confirmed on a real Apple TV.**
+- 1.0.0: another audio track, the next episode, and one 30-second skip dropped to the Apple TV home screen, and VLC didn't come back. 1.1.0 should fix this. On the stand-in it works, except when VLC quits during a skip (see Task 0). **Not confirmed on a real Apple TV.**
 - The app said "paused with the TV remote" when nobody had touched the remote.
 - The app was open with Stremio closed, but showed an old video in VLC instead of saying that Stremio wasn't running.
 - 1.0.0 didn't offer the update. Causes, found in the code: the pop-up is hidden while VLC has any video, also an old paused one, and the app looks only once, at the start, without trying again.
-- After pausing and playing, the sound seems to start later than the picture. Cause unknown. The app sends a single `play`. Still to compare: the same with the TV remote, and whether a soundbar or receiver is connected.
+- After pausing and playing, the sound seems to start later than the picture. Cause unknown. The app sends a single `play`. The stand-in has no sound, so this can't be looked into without a real Apple TV. Leave it.
 
-## Task 0: a baseline on the real hardware
+## Task 0: a baseline on the stand-in
 
-- [ ] Run the tests, then **Start the app** from IntelliJ or a terminal.
-- [ ] With the owner: play a film, skip 30 seconds four times quickly, switch the audio track, play the next episode, pause and play from Stremio. Write down what happens and the log ("Copy text"), without titles or links.
-- [ ] Note the seconds in `playing after ...s` for a first start, an audio switch and a next episode. These are the numbers to beat.
-- [ ] Ask the two questions about the late sound.
+- [x] `tests/only_this_pc.py`: a lock that keeps every test away from the home network and the real settings.
+- [x] `tests/measure.py`: first start, four quick skips, pause, play, another audio track, next episode and stop, on three stand-ins at once.
+- [x] Note the numbers to beat (version 1.1.1):
 
-If VLC still falls back to the home screen here, find out why before anything else: the whole plan leans on closing a video with the `menu` button.
+| Step | Normal | VLC quits on a skip | `menu` does nothing, VLC quits on closing |
+| --- | --- | --- | --- |
+| First start | 0.5 s | 0.6 s | 0.5 s |
+| Four quick skips | 4.0 s | **fails** | 4.0 s |
+| Pause, play | at once | **fails** (VLC is gone) | at once |
+| Another audio track | 2.2 s | 1.5 s (VLC opens again) | 5.0 s |
+| Next episode | 2.2 s | 2.3 s | 5.0 s |
+| Stop | 1.7 s | 1.7 s | **fails** (VLC stays closed) |
+
+These seconds are only for comparing with a later run. A real Apple TV takes longer to open VLC and to load.
+
+What this showed:
+
+- Normally all is well: VLC never quits, and never gets a video too soon.
+- **When VLC quits during a skip, the app doesn't open it again**, and `Player.state` still says that it plays. Only the next video opens VLC. Task 2 fixes this.
+- When VLC quits on closing, the next video still plays, but a switch takes more than twice as long. After a stop, VLC stays closed.
+- The path through Stremio (`Follower`, `bridge.js`) is not measured here.
 
 ## Task 1: one state per part
 
@@ -50,7 +67,7 @@ Today about ten flags are changed in some fifty places (`active`, `playing`, `op
 - [ ] `Remote.press` and `Remote.open` share one helper with a time limit of about 4 seconds, that drops a stale connection and tries once more. **Never** try `menu` a second time by itself: if the first press did arrive, the second one leaves VLC. "Can't connect" becomes its own error class, `Unreachable`.
 - [ ] Search for leftovers: no flag or method that nothing uses, no two methods that do the same.
 
-*On the real Apple TV:* everything from Task 0 works the same or better.
+*On the stand-in:* every step from Task 0 works the same or better.
 
 ## Task 2: VLC stays open, and switching is faster
 
@@ -61,12 +78,12 @@ Files: `player.py`, `vlc.py`, `manager.py`, `main.py`, `follow.py`, `bridge.js`.
 - [ ] If only Stremio closes: close the video, VLC stays open.
 - [ ] At play: if VLC is connected and answers `GET /`, send the video right away. Ask the TV to open VLC at the same time, for when it is in the background. Wait for that only if VLC doesn't answer or the TV sleeps.
 - [ ] Closing a video: press `menu`, wait for `ended` or for silence. Still a video after about 1.2 s: press once more. Only then use the websocket's `ended`.
-- [ ] Waiting after closing: `Vlc.CLOSING` is a fixed 1.5 s. VLC sends `ended` when its player starts to disappear, so what is left is only the animation. Try 0.8 s after a `menu` close, and keep 1.5 s after the websocket way. **Test this on the real TV**: too short means sound without a picture. Then find the lowest value that works 10 times out of 10, and add some margin.
+- [ ] Waiting after closing: `Vlc.CLOSING` is a fixed 1.5 s. VLC sends `ended` when its player starts to disappear, so what is left is only the animation. Too short means sound without a picture, and how short is safe can only be found on a real Apple TV. **So keep 1.5 s**, and look for speed elsewhere.
 - [ ] VLC quits within a few seconds after a command from the app: say "Opening VLC again…" and go on at the same spot. The second time within a minute: stop and say "VLC keeps closing".
 - [ ] A video of this app that is still in VLC from before (after a crash, or when the laptop slept): remember in the settings that a video was sent, and close it at the next start. Never close a video that came from somewhere else.
 - [ ] Load the start of the next episode in the last two minutes. `tv.info` can read the link: `player.nextVideo.deepLinks.player` is `stremio:///player/<stream>/...` once Stremio knows the next stream, and `<stream>` is JSON packed with lz-string (`compressToEncodedURIComponent`). Only for plain `http(s)` links. Keep it in a second `Source`, which `load_ahead` takes over when that link is played. If this gets complicated, leave it out.
 
-*On the real Apple TV:* switch audio 5 times, play the next episode 3 times and skip 20 times. VLC never goes to the home screen, there is always a picture, and a switch takes about 2 seconds. Closing the app goes to the home screen. With another app open on the TV, closing this app leaves that app alone.
+*On the stand-in, as tests:* switch audio 5 times, play the next episode 3 times and skip 20 times. VLC never quits, `NOPICTURE` never shows up, and a switch is not slower than in Task 0. When VLC quits on a skip, it opens again at the same spot. Closing the app presses `home` once. When VLC doesn't answer, closing the app presses nothing.
 
 ## Task 3: a clear message for every situation
 
@@ -103,7 +120,7 @@ One function decides which message is shown, for the window and for phones: a ti
 - [ ] On a phone: "Connecting…" without Wi-Fi, "Open the app on the PC" when the app is closed, "Stremio is not running on the PC". Opening Stremio is only possible on the laptop.
 - [ ] The app opened twice: the window that is there comes up, and it looks for an update again.
 
-*On the real Apple TV:* close Stremio during a video, leave VLC with the remote, stop with the remote, unplug the Wi-Fi of the laptop for a moment, play something in VLC yourself. Each time the message is right and the button works.
+*On the stand-in, as tests:* Stremio closes during a video, VLC is left or stopped with the remote, the connection drops for a moment, VLC plays something else. Each time the message is right and the button works.
 
 ## Task 4: the laptop wins
 
@@ -118,7 +135,7 @@ The laptop is the app's window, Stremio and the laptop keyboard.
 - [ ] A pause or skip while a video is loading is remembered and done when it plays.
 - [ ] A phone moves its time bar at once when you skip. If the skip was refused, or didn't happen, correct the bar right away instead of after 5 seconds.
 
-*On the real Apple TV:* two people press at the same time, one on the laptop and one on a phone. The laptop wins and the phone shows the hint once.
+*On the stand-in, as tests:* a command from the laptop and one from a phone at the same time. The laptop wins and the phone gets the hint once.
 
 ## Task 5: settings and updates
 
@@ -132,7 +149,7 @@ Files: `window.html`, `update.py`, `manager.py`, tests.
 - [ ] Update during a video: the button says "Stop the video and update".
 - [ ] Put this in one class in `update.py`, so `Manager` doesn't keep its own copy of the state.
 
-*On the laptop:* set `VERSION` to 1.1.0 for a moment, build the .exe, open it, and update to the published 1.1.1. Press the button once with the Wi-Fi off. Put `VERSION` back.
+*As tests:* a stand-in for GitHub offers a newer version, nothing newer, a wrong file, and no answer at all. Don't start the .exe on the owner's PC: it searches the home network. GitHub starts it in the build.
 
 ## Task 6: finish and release
 
@@ -172,4 +189,12 @@ Files: `window.html`, `update.py`, `manager.py`, tests.
 - Stremio chooses subtitles only after it hears that the video is ready, and the audio track a moment after it hears which tracks there are.
 - The bridge gives the video back to the PC when it hears nothing from the app for 8 seconds.
 - Pairing over Companion fails for some people on tvOS 26 (pyatv issue 2837). The way around it: open VLC by hand.
-- Only tested with stand-ins until now: closing with `menu`, the new icon after an update, the update pop-up on real Windows, and the phone remote.
+
+## Not checked on a real Apple TV
+
+Only tested with stand-ins. Mention this list to the owner before the release, and add to it.
+
+- Closing a video with `menu`, and whether 1.5 s after it is always enough.
+- Whether VLC stays open when skipping, switching the audio track and playing the next episode.
+- The late sound after pausing and playing.
+- The new icon after an update, the update pop-up on real Windows, and the phone remote.

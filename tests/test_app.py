@@ -1,4 +1,5 @@
 """Checks the parts that must never go wrong: updates and keeping private links out of the log."""
+import only_this_pc  # noqa: F401  first: it locks the network and the settings file
 import asyncio
 import hashlib
 import ipaddress
@@ -12,7 +13,6 @@ from unittest import mock
 import aiohttp
 from aiohttp import web
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "app"))
 import logging
 logging.disable(logging.CRITICAL)
 import base  # noqa: E402

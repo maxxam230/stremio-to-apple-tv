@@ -16,7 +16,8 @@ A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio o
 8. Audio and subtitles from add-ons must keep working. No "skip intro" button.
 9. The window looks modern and calm. Every message is short and plain, with at most one main button.
 10. **A release goes out only after the owner's yes.** Also when you could press Publish yourself.
-11. Keep replies to the owner short and in plain words: what works now, and what they should do.
+11. **Never connect to or test on the owner's real Apple TV**, and don't ask the owner to test on it for you. Use the automatic tests and the stand-in for VLC. This also means: don't start `app\main.py` or the .exe on the owner's PC. Even with an empty settings file, the app searches the home network for VLC. What only a real Apple TV can show goes in the plan under "Not checked on a real Apple TV"; never call it confirmed.
+12. Keep replies to the owner short and in plain words: what works now, and what they should do.
 
 ## This repository is public
 
@@ -35,11 +36,13 @@ A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio o
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install --no-deps --only-binary :all: -r requirements.txt
 .venv\Scripts\python -m unittest discover -s tests
-.venv\Scripts\python app\main.py
+.venv\Scripts\python tests\measure.py
 .venv\Scripts\python build.py
 ```
 
-Close the .exe before running from the code, or its window comes up instead. To test without touching the paired Apple TVs, set `CONFIG` to another file. `python tests/fake_vlc.py 8099` is a stand-in for VLC.
+`tests/measure.py` plays, skips and switches on `tests/fake_vlc.py`, the stand-in for VLC, and shows how long each step takes. The owner starts the app with `app\main.py`; an agent does not (rule 11).
+
+Every test file imports `only_this_pc` first. It refuses every connection that leaves this PC and every search for Apple TVs, and uses an empty settings file. Never work around it.
 
 ## Releases
 
@@ -65,7 +68,7 @@ Close the .exe before running from the code, or its window comes up instead. To 
 - Sending `openURL` while VLC is still closing its player gives sound without a picture.
 - VLC answers `playing` with nothing at all when it has no video, and with `{}` when it is paused or loading.
 - Pressing `menu` once too often leaves VLC. Only press it while VLC is known to have a video.
-- Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. Test every change there in the real Stremio.
+- Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. A change there can only be checked in the real Stremio, so keep those small and tell the owner that it is unchecked.
 - PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.
 
 More of these, with what was tried and rejected, are at the end of the plan.
