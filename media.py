@@ -121,6 +121,7 @@ class Source:
                     reader["moved"].set()
                 while i not in self.blocks:
                     if job.done():
+                        self.jobs.discard(job)
                         job.result()  # raises what went wrong
                         job = asyncio.create_task(self.fill(reader))
                         self.jobs.add(job)
@@ -204,22 +205,37 @@ class Source:
     async def only_audio(self, wanted):
         """Let the TV see just one audio track (1 is the first) by changing the type of the others in the file's
         header. Everything keeps its place, so skipping works as usual. Returns False if this file can't do it."""
-        await self.open()
         self.patches = {}
-        if self.plain or (await self.bytes(0, 4)) != b"\x1a\x45\xdf\xa3":
-            return False
-        tracks = await self.find_tracks()
-        if not tracks:
-            return False
-        start, data = tracks
-        found = []
-        for kind, at, size in elements(data):
-            if kind == 0xAE:
-                found += [start + at + p for k, p, n in elements(data[at:at + size]) if k == 0x83 and n == 1 and data[at + p] == 2]
+        found = [place for place, _ in await self.audio_tracks()]
         if not 1 <= wanted <= len(found):
             return False
         self.patches = {p: CONTROL for n, p in enumerate(found, 1) if n != wanted}
         return True
+
+    async def prefers_other_audio(self):
+        """Whether the file marks another audio track than the first one as its usual one."""
+        usual = [default for _, default in await self.audio_tracks()]
+        return bool(usual) and not usual[0] and any(usual)
+
+    async def audio_tracks(self):
+        """For each audio track: where its type is in the file, and whether it is marked as the usual one."""
+        await self.open()
+        if self.plain or (await self.bytes(0, 4)) != b"\x1a\x45\xdf\xa3":
+            return []
+        tracks = await self.find_tracks()
+        if not tracks or not tracks[1]:
+            return []
+        start, data = tracks
+        found = []
+        for kind, at, size in elements(data):
+            if kind != 0xAE:
+                continue
+            parts = {k: (at + p, n) for k, p, n in elements(data[at:at + size])}
+            place, length = parts.get(0x83, (0, 0))
+            if length == 1 and data[place] == 2:
+                flag, length = parts.get(0x88, (0, 0))
+                found.append((start + place, bool(data[flag]) if length == 1 else True))
+        return found
 
     async def find_tracks(self):
         at = 0

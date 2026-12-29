@@ -31,15 +31,8 @@ def log(*parts):
 
 def running():
     """Stremio's own processes, without its server."""
-    found = []
-    for pid in psutil.pids():
-        try:
-            process = psutil.Process(pid)
-            if process.name().lower() in APP_NAMES:
-                found.append(process)
-        except (psutil.Error, OSError):
-            continue
-    return found
+    # process_iter remembers the processes it saw before, which makes looking again cheap.
+    return [p for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() in APP_NAMES]
 
 
 def installed():
@@ -307,6 +300,7 @@ class Follower:
                 length = p.length()
                 ended = status == "idle" and not p.halted and length > 0 and length - s["at"] < 15000
                 log("the video ended" if ended else "the video was stopped" if p.halted else "the video was stopped on the TV")
+                p.forget()
             elif not busy and p.state == "STOPPED" and not self.started:
                 self.paused = True  # it could not start
             state.update(time=round(s["at"]), duration=round(p.length() or s["length"]), paused=self.paused, ended=ended, tracks=s["tracks"],
@@ -318,6 +312,9 @@ class Follower:
         last = None
         while True:
             await asyncio.sleep(0.2 if self.session and self.session["choosing"] else 0.6)
+            if not self.session:  # looking through Stremio's page takes it time, so only do that during a video
+                last = None
+                continue
             text = await self.js("window.__tv ? window.__tv.info() : null", wait=True)
             info = json.loads(text) if text else {}
             s = self.session

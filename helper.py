@@ -10,6 +10,7 @@ Plays what you play in Stremio in the VLC app on an Apple TV:
 Its window is a page that only this PC can open. Closing the window stops the program.
 """
 import asyncio
+import http.client
 import ipaddress
 import json
 import logging
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 import warnings
 import webbrowser
@@ -44,7 +46,6 @@ CONFIG_FILE = Path(os.environ.get("CONFIG") or Path(os.environ.get("APPDATA") or
 VIDEO_EXT = re.compile(r"\.(mkv|mp4|avi|webm|mov|ts|m4v)$", re.I)
 
 
-HOME = f"http://127.0.0.1:{PORT}/"
 RECENT = deque(maxlen=200)  # shown in the window
 
 
@@ -70,8 +71,14 @@ def resource(name):
 def load_config():
     try:
         config = json.loads(CONFIG_FILE.read_text("utf-8"))
+    except FileNotFoundError:
+        config = {}
     except (OSError, ValueError):
         config = {}
+        try:
+            os.replace(CONFIG_FILE, CONFIG_FILE.with_suffix(".damaged"))  # saving would throw the pairing keys away
+        except OSError:
+            pass
     config.setdefault("tvs", [])  # each: id, name, identifier, address, and credentials once paired
     return config
 
@@ -80,7 +87,9 @@ CONFIG = load_config()
 
 
 def save_config():
-    CONFIG_FILE.write_text(json.dumps(CONFIG, indent=2), "utf-8")
+    new = CONFIG_FILE.with_suffix(".new")
+    new.write_text(json.dumps(CONFIG, indent=2), "utf-8")
+    os.replace(new, CONFIG_FILE)  # in one step, so that a crash never leaves half a file
 
 
 def networks():
@@ -495,6 +504,21 @@ class Player:
             self.log("could not pick the audio track in the file:", e or type(e).__name__)
         return False
 
+    async def usual_track(self, video):
+        """Stremio starts with the first audio track, but VLC with the one that the file prefers. Make them agree."""
+        source = self.load_ahead(video)
+        source.patches = {}
+        try:
+            if len(self.tracks.get(video, [])) > 1 and await asyncio.wait_for(source.prefers_other_audio(), 2):
+                await asyncio.wait_for(source.only_audio(1), 2)
+        except Exception:
+            source.patches = {}  # then VLC chooses
+
+    def forget(self):
+        """Give the memory with the loaded part back."""
+        if self.source:
+            self.source.close()
+
     def address(self):
         return f"http://{address_for(self.remote.host)}:{PORT}/share"
 
@@ -512,7 +536,11 @@ class Player:
         """Fetch subtitles, turn them into UTF-8, apply Stremio's delay and serve them from here."""
         async with self.session.get(url, timeout=aiohttp.ClientTimeout(total=8)) as r:
             r.raise_for_status()
-            raw = await r.content.read(5_000_000)
+            raw = b""
+            async for part in r.content.iter_chunked(65536):
+                raw += part
+                if len(raw) > 5_000_000:
+                    raise RuntimeError("Subtitle file is too big")
         for encoding in ("utf-8-sig", "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "cp1252", "latin-1"):
             try:
                 text = raw.decode(encoding)
@@ -547,25 +575,16 @@ class Player:
         self.log("Stremio started a cast")
         self.say(f"Preparing the video for {self.name}…")
         # Answer Stremio right away. Opening VLC can take longer than Stremio waits.
-        asyncio.create_task(self.start(self.generation))
+        asyncio.create_task(self.attempt(self.generation, *self.casting()))
 
-    async def start(self, generation):
-        try:
-            await self._start(generation)
-        except Exception as e:  # shown to the person in the helper window
-            if generation == self.generation:
-                self.state = "STOPPED"
-                self.showing = None
-                self.log("could not play:", e or type(e).__name__)
-                self.say(f"Could not play on {self.name}: {e or type(e).__name__}", True)
-
-    async def _start(self, generation):
+    def casting(self):
+        """What Stremio's cast button asks for."""
         # Stremio casts a converted version of the video. Its link names the original, which VLC plays better.
         query = parse_qs(urlsplit(self.uri).query) if "/transcode" in urlsplit(self.uri).path else {}
         first = lambda key: (query.get(key) or [""])[0]
         number = lambda key: float(first(key)) if re.fullmatch(r"-?\d+(\.\d+)?", first(key)) else 0.0
         self.offset = number("time") * 1000 if query else 0
-        await self._show(generation, first("video") or self.uri, first("subtitles"), number("subtitlesDelay") * 1000, "", number("time") * 1000)
+        return first("video") or self.uri, first("subtitles"), number("subtitlesDelay") * 1000, "", number("time") * 1000
 
     def open(self, video, subs="", delay=0, audio="", start=0):
         """Play a video on the TV. Returns right away. An audio track means that Stremio has to convert the video."""
@@ -577,12 +596,12 @@ class Player:
         self.started = time.monotonic()
         self.state, self.halted = "TRANSITIONING", False
         self.say(f"Preparing the video for {self.name}…")
-        asyncio.create_task(self._open(self.generation, video, subs, delay, audio, start))
+        asyncio.create_task(self.attempt(self.generation, video, subs, delay, audio, start))
 
-    async def _open(self, generation, *what):
+    async def attempt(self, generation, *what):
         try:
             await self._show(generation, *what)
-        except Exception as e:
+        except Exception as e:  # shown in the window
             if generation == self.generation:
                 self.state = "STOPPED"
                 self.showing = None
@@ -630,7 +649,9 @@ class Player:
             if generation != self.generation:
                 return
         else:
-            self.load_ahead(video).patches = {}
+            await self.usual_track(video)
+            if generation != self.generation:
+                return
         playing = False
         if (sub_link and not self.link_failures and self.tv.get("link_failures", 0) < 3 and not convert_audio) or not following:
             # Only a link can carry a subtitle file, and only a link works without Remote Playback.
@@ -763,6 +784,7 @@ class Player:
         elif self.remote.paired:
             await self.remote.press("stop")
             self.vlc.reset()
+        self.forget()
         self.log("stopped")
 
     async def confirm(self, generation):
@@ -835,6 +857,7 @@ class Player:
             except Exception as e:
                 self.log("could not stop VLC:", e or type(e).__name__)
             self.vlc.reset()
+        self.forget()
 
     def is_active(self):
         return self.current_state() in ("PLAYING", "PAUSED_PLAYBACK")
@@ -1170,10 +1193,9 @@ class Ssdp(asyncio.DatagramProtocol):
 
     def tell_stremio(self):
         """Send the answers straight to Stremio on this PC, for when its search doesn't reach this program."""
-        for pid in psutil.pids():
+        for process in psutil.process_iter(["name"]):
             try:
-                process = psutil.Process(pid)
-                if not process.name().lower().startswith("stremio"):
+                if not (process.info["name"] or "").lower().startswith("stremio"):
                     continue
                 connections = process.net_connections(kind="udp4")
             except (psutil.Error, OSError):
@@ -1463,7 +1485,11 @@ class Manager:
         if device.get_service(Protocol.Companion) is None:
             raise RuntimeError("this Apple TV does not offer pairing")
         session = aiohttp.ClientSession()
-        handler = await pyatv.pair(device, Protocol.Companion, asyncio.get_running_loop(), session=session)
+        try:
+            handler = await pyatv.pair(device, Protocol.Companion, asyncio.get_running_loop(), session=session)
+        except BaseException:
+            await session.close()
+            raise
         self.pairing = (device, handler, session)
         try:
             await asyncio.wait_for(handler.begin(), 15)
@@ -1504,8 +1530,14 @@ class Manager:
     async def remove(self, id):
         for p in list(self.players):
             if p.tv["id"] == id:
+                if self.follower.player is p and self.follower.session:
+                    await p.halt()
+                    self.follower.clear()
                 self.players.remove(p)
                 self.watchers.pop(p).cancel()
+                p.forget()
+                if p.vlc.connected:
+                    await p.vlc.ws.close()
                 CONFIG["tvs"].remove(p.tv)
                 save_config()
                 if p.remote.atv:
@@ -1564,12 +1596,13 @@ async def serve(ready):
 
 def open_window():
     """Show the page in a window of its own with Edge, or else in the normal browser."""
+    home = f"http://127.0.0.1:{PORT}/"
     for base in ("ProgramFiles(x86)", "ProgramFiles"):
         edge = Path(os.environ.get(base, "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
         if os.environ.get(base) and edge.exists():
-            subprocess.Popen([str(edge), f"--app={HOME}", "--window-size=520,860", "--no-first-run"])
+            subprocess.Popen([str(edge), f"--app={home}", "--window-size=520,860", "--no-first-run"])
             return
-    webbrowser.open(HOME)
+    webbrowser.open(home)
 
 
 def message(text):
@@ -1580,22 +1613,52 @@ def message(text):
         print(text)
 
 
-def already_running():
+def is_free(port):
+    # Listening shows this at once. Connecting to a free port takes Windows seconds.
     with socket.socket() as s:
-        s.settimeout(1)
-        return s.connect_ex(("127.0.0.1", PORT)) == 0
+        if sys.platform == "win32":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("0.0.0.0", port))
+            return True
+        except OSError:
+            return False
+
+
+def is_this_app(port):
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}/", timeout=2) as r:
+            return b"<title>Stremio to Apple TV</title>" in r.read(4096)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+def choose_port():
+    """The port to use, and whether the app is already open there. Other programs may use the first one."""
+    ports = range(PORT, PORT + 5)
+    for _ in range(80 if "--updated" in sys.argv else 1):  # after an update, the version before is still closing
+        busy = [p for p in ports if not is_free(p)]
+        ours = next((p for p in busy if is_this_app(p)), None)
+        if ours is None:
+            return next((p for p in ports if p not in busy), None), False
+        time.sleep(0.25)
+    return ours, True
 
 
 def main():
     logging.disable(logging.CRITICAL)
     warnings.simplefilter("ignore", DeprecationWarning)  # pyatv renamed its volume buttons, the old ones do not wait for a reply
-    if "--updated" in sys.argv:  # the version before is still closing
-        for _ in range(80):
-            if not already_running():
-                break
-            time.sleep(0.25)
-    if already_running():
+    global PORT
+    port, already_open = choose_port()
+    if port is None:
+        return message("Other programs on this PC use the ports that this app needs (8787 to 8791). Close them and try again.")
+    PORT = port
+    if already_open:
         return open_window()
+    if update.program():
+        update.places(update.program())[2].unlink(missing_ok=True)  # of an update that was interrupted
     try:
         asyncio.run(serve(open_window))
     except Exception as e:

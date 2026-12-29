@@ -8,7 +8,7 @@ on:
   pull_request:
 
 permissions:
-  contents: read
+  contents: write # for the draft release
 
 jobs:
   build:
@@ -40,33 +40,15 @@ jobs:
           if ($s.version -ne $version) { throw "Wrong version: $($s.version)" }
           if ((Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing).Content -notmatch "Stremio to Apple TV") { throw "The window is missing" }
           taskkill /PID $app.Id /T /F
-      - uses: actions/upload-artifact@v4
-        with:
-          name: program
-          path: dist/Stremio-to-Apple-TV.*
-          if-no-files-found: error
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v5
-        with:
-          name: program
-          path: dist
       - name: Make a draft release with the changes of this version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"
-          grep -qx "VERSION = \"$version\"" version.py || { echo "version.py does not say $version"; exit 1; }
-          awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          tr -d '\r' < version.py | grep -qx "VERSION = \"$version\"" || { echo "version.py does not say $version"; exit 1; }
+          tr -d '\r' < CHANGELOG.md | awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' > notes.md
           grep -q . notes.md || { echo "CHANGELOG.md says nothing about $version"; exit 1; }
           gh release create "$TAG" --draft --verify-tag --title "$version" --notes-file notes.md dist/Stremio-to-Apple-TV.exe dist/Stremio-to-Apple-TV.zip

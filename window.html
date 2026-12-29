@@ -167,7 +167,7 @@ function draw() {
   }
   if (!n) {
     let [big, more, button] = STREMIO[s.stremio] || ['Ready when you are', s.target === 'pc' ? 'Stremio plays on this PC now. Pick a TV at the top to change that.' : 'Play something in Stremio. It starts on ' + (tv ? tv.name : 'your TV') + '.', ''];
-    if (!s.tvs.length) [big, more, button] = ['Add your Apple TV', 'Switch it on first. You only do this once.', 'Find Apple TVs'];
+    if (!s.tvs.length) [big, more, button] = ['Add your Apple TV', 'On the Apple TV, install VLC and switch on Remote Playback in VLC. You only do this once.', 'Find Apple TVs'];
     text('big', big); text('more', more); text('main', button); $('main').hidden = !button;
     $('linked').hidden = !(s.tvs.length && s.stremio === 'on' && tv); text('linkedText', !tv ? '' : tv.vlc === 'off' ? 'Linked to Stremio. VLC opens by itself.' : 'Linked to Stremio and your Apple TV');
     if (tv && tv.vlc === 'off' && !tv.paired) text('linkedText', 'Linked to Stremio. Open VLC on the TV yourself.');

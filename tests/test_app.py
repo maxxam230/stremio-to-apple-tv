@@ -11,7 +11,10 @@ import aiohttp
 from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import logging
+logging.disable(logging.CRITICAL)
 import helper  # noqa: E402
+import media  # noqa: E402
 import update  # noqa: E402
 
 
@@ -108,6 +111,102 @@ class Log(unittest.TestCase):
     def test_other_text_stays(self):
         text = "TV: playing after 1.2s (converted by Stremio), 24/7 and/or 50%"
         self.assertEqual(helper.without_links(text), text)
+
+
+def mkv(*defaults):
+    """The beginning of a video file with an audio track for each of these default flags."""
+    def part(kind, data):
+        return bytes.fromhex(kind) + (0x4000 | len(data)).to_bytes(2, "big") + data
+    tracks = part("ae", part("83", b"\x01"))  # the picture
+    for flag in defaults:
+        tracks += part("ae", part("83", b"\x02") + (b"" if flag is None else part("88", bytes([flag]))))
+    return part("1a45dfa3", b"\0" * 8) + part("18538067", part("1654ae6b", tracks) + part("1f43b675", b"\0" * 5000))
+
+
+class Media(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.files, self.asked = {}, 0
+
+        async def send(request):
+            self.asked += 1
+            data = self.files[request.path]
+            out = web.StreamResponse(status=206 if "Range" in request.headers else 200)
+            start, end = 0, len(data) - 1
+            if out.status == 206:
+                a, b = request.headers["Range"][6:].split("-")
+                start, end = int(a), min(end, int(b or end))
+                out.headers["Content-Range"] = f"bytes {start}-{end}/{len(data)}"
+            out.headers["Content-Length"] = str(end - start + 1)
+            await out.prepare(request)
+            for i in range(start, end + 1, 20000):  # in pieces, like the internet
+                await out.write(data[i:min(i + 20000, end + 1)])
+                await asyncio.sleep(0)
+            return out
+        app = web.Application()
+        app.router.add_get("/{file}", send)
+        self.runner = web.AppRunner(app)
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, "127.0.0.1", 0)
+        await site.start()
+        self.address = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+        self.session = aiohttp.ClientSession()
+
+    async def asyncTearDown(self):
+        await self.session.close()
+        await self.runner.cleanup()
+
+    async def test_subtitles_are_complete(self):
+        text = "\n".join(f"{i}\n00:{i // 60:02}:{i % 60:02},000 --> 00:{i // 60:02}:{i % 60:02},900\nLine {i}\n" for i in range(1, 3000))
+        self.files["/s.srt"] = text.encode()
+        player = helper.Player(self.session, {"id": "x", "name": "TV", "identifier": "i", "address": "127.0.0.1"})
+        await player.subtitles(self.address + "/s.srt", 0)
+        self.assertEqual(list(player.shared.values())[-1], text.encode())
+
+    async def test_audio_tracks(self):
+        for defaults, other in (((None, None), False), ((0, 1), True), ((1, 0), False), ((0, 0), False), ((0, None), True), ((1,), False)):
+            self.files["/v.mkv"] = data = mkv(*defaults)
+            source = media.Source(self.session, self.address + "/v.mkv")
+            self.assertEqual(await source.prefers_other_audio(), other, defaults)
+            self.assertTrue(await source.only_audio(1))
+            self.assertEqual(len(source.patches), len(defaults) - 1)
+            self.assertTrue(all(data[p] == 2 for p in source.patches))
+            self.assertFalse(await source.only_audio(9))
+            source.close()
+
+    async def test_works_again_after_forgetting(self):
+        self.files["/v.mkv"] = data = mkv(1) + bytes(range(256)) * 9000
+        source = media.Source(self.session, self.address + "/v.mkv")
+        await source.open()
+        self.assertEqual(await source.bytes(0, len(data)), data)
+        source.close()
+        self.assertFalse(source.blocks)
+        self.assertEqual(await source.bytes(1000, 700000), data[1000:701000])
+        source.close()
+
+
+class Config(unittest.TestCase):
+    def test_save_and_damaged_file(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(helper, "CONFIG_FILE", Path(folder) / "c.json"), mock.patch.object(helper, "CONFIG", {"tvs": [1]}):
+            helper.save_config()
+            self.assertEqual(helper.load_config(), {"tvs": [1]})
+            helper.CONFIG_FILE.write_text('{"tvs": [')
+            self.assertEqual(helper.load_config(), {"tvs": []})
+            self.assertEqual((Path(folder) / "c.damaged").read_text(), '{"tvs": [')
+
+
+class Port(unittest.TestCase):
+    def test_other_program_on_the_port(self):
+        import socket
+        with socket.socket() as other:
+            other.bind(("127.0.0.1", 0))
+            other.listen()
+            other.settimeout(0.1)
+            with mock.patch.object(helper, "PORT", other.getsockname()[1]), mock.patch.object(helper, "is_this_app", lambda port: False):
+                port, already_open = helper.choose_port()
+                self.assertNotEqual(port, helper.PORT)
+                self.assertFalse(already_open)
+            with mock.patch.object(helper, "PORT", other.getsockname()[1]), mock.patch.object(helper, "is_this_app", lambda port: port == helper.PORT):
+                self.assertEqual(helper.choose_port(), (helper.PORT, True))
 
 
 if __name__ == "__main__":
