@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install --no-deps --only-binary :all: -r requirements.txt
+      - run: 'python -m pip install --no-deps --only-binary :all: -r requirements.txt'
       - run: python -m unittest discover tests
       - run: python build.py
       - name: Start the program and see if its window page answers
