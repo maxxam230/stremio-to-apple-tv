@@ -86,9 +86,9 @@ The owner heard the video and saw VLC's main menu. Pause and play worked. The lo
 
 After "Start again" the picture did come back.
 
-## Open: the sound comes back a little later after play
+## Not to fix here: the sound comes back a little later after play
 
-The owner sees this sometimes after a pause. The sound is in step once it is there. The app sends one `play`, so it probably happens in VLC or the TV (a guess). First compare with pausing on the TV's own remote. If that has the same delay, this app can't change it.
+The owner sees this sometimes after a pause. The sound is in step once it is there. It also happens when pausing and playing with the TV's own remote, so this app's `play` command isn't the cause. VLC, or the way the TV or a soundbar wakes up its sound, is more likely (a guess). Don't change code for it.
 
 ## Volume out of the window
 
