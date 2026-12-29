@@ -1,0 +1,138 @@
+# Plan: Stremio and this app as one program
+
+> The owner said yes to the idea, to starting on "This PC", and to the order below. Build one step at a time. The owner tries each step before the next one starts. Bugs that the owner finds in the newest version come first. Write a failing test first, tick the boxes, and run `tests/run.py` and `tests/measure.py` after each step. Never use the real Apple TV (rule 11) and never publish (rule 10).
+
+**Goal:** one icon opens everything. From then on the owner only sees Stremio, with the TV controls inside it. Closing Stremio closes everything. Nothing changes on the TV.
+
+| Step | What | Version (a suggestion) |
+| --- | --- | --- |
+| 0 | Tidy the code and the docs. Nothing changes for the user. | none |
+| 1 | Always start on "This PC" | 1.3.0 |
+| 2 | The controls inside Stremio, and one icon | 2.0.0 |
+| 3 | An installer | 2.1.0 |
+
+[plan-1.3.0.md](plan-1.3.0.md) is an older proposal without a yes. It isn't part of this plan, and needs another number if it is ever built.
+
+**Every step ends with the docs:** `architecture.md`, `where-to-change.md` (new in step 0), `CLAUDE.md`, `README.txt` and `CHANGELOG.md` say what the code does now. A step isn't finished before that.
+
+## Rules in CLAUDE.md that change
+
+Change each one in the step that builds it, not sooner.
+
+| Rule | Now | After |
+| --- | --- | --- |
+| 3 | VLC opens when the app opens and closes when the app closes | VLC opens when someone picks a TV. It closes when the app closes, or when someone picks "This PC" again. In between it still never closes. (step 1) |
+| 5 | Closing the app's window stops the app | Closing Stremio stops the app. Closing the app's window only puts it away, unless Stremio isn't linked: then it still stops the app. Still no start by itself, and nothing in the background. (step 2) |
+
+## Step 0: tidy up first
+
+The owner wants code that is split into clear parts and documented in full, so that a later change is no bother. Most of `app/` already is: small files with one job each. These parts are too big or do too much for the work below. The numbers are from version 1.2.2.
+
+| Now | Problem | Split into |
+| --- | --- | --- |
+| `player.py`: `Player` has 55 methods in 621 lines, and `_show` alone has 119 | Links, subtitles, opening a video and the commands are mixed | One file that prepares a video (links, subtitles, the audio track), and `Player` with the commands and the state. `_show` becomes short steps with a name. |
+| `follow.py`: `Follower` has 436 lines | Finding and starting Stremio, the connection to its page, and what its videos do are mixed. Step 2 needs the first two apart. | Stremio as a program (`running`, `installed`, `start`, `launch`), the connection to its page (`find_page`, `ask`, `js`), and `Follower` |
+| `server.py`: `make_app` has 177 lines | Every route is inside one method | The window and its commands, phones, the video for VLC, the cast menu |
+| `window.html`: 41 KB in 346 lines | Styles, page and code in one file, with very long lines. Step 2 needs its colours and icons too. | `window.html`, `window.css` and `window.js`, with one instruction per line, and the icons in one place. Still no framework. Mind the phone page: it has its own addresses and only gets what it may see. |
+| `tests/test_playing.py`: 1064 lines | Hard to find a test | One file per subject: starting, skipping, audio and subtitles, stopping, who is in charge |
+
+- [ ] First run all tests and `tests/measure.py`, and write the results here.
+- [ ] Only move and rename. No new behaviour, no other timing, no fixes on the way: write those down for later. One commit per row of the table, with all tests passing after each one.
+- [ ] Leave `vlc.py` and `appletv.py` alone. They are long but do one thing, and their order and timing were found on a real Apple TV.
+- [ ] New files go into `build.py` where needed. The .exe has to start in the build.
+- [ ] No duplicate methods (rule 2). Look for them once more after the split.
+- [ ] **`docs/where-to-change.md`**: "I want to change ..." with the file, the method, the test and what to watch out for. At least: a message, a button in the window, a button inside Stremio, a colour, which TV is chosen, skipping, subtitles, audio tracks, when VLC opens and closes, the phone, updates, a setting, the installer.
+- [ ] **`docs/architecture.md`** describes every file, who calls whom, and each state. `CLAUDE.md` links to both and stays short.
+- [ ] A comment above every class and every method that isn't obvious says why it is there.
+- [ ] Run the tests and `measure.py` again. The times may not be slower.
+
+*Done when:* the same tests pass, the .exe starts, and no file mixes the jobs in the table. Then the owner uses the app for an evening before step 1 is released: moving code can break what only a real TV shows.
+
+## Step 1: always start on "This PC"
+
+- [ ] Every start of the app begins on "This PC", whatever was chosen last time. Also after an update of the app.
+- [ ] `Follower.target` falls back to the first Apple TV when nothing is chosen, or when the chosen one was removed. That becomes "This PC".
+- [ ] Picking a TV opens VLC there. `Follower.choose` already does that through `warm_up`. Nothing on the TV is touched before that: someone may be watching something else.
+- [ ] Once picked, the TV stays picked: the next episode, another video, an error, a TV that can't be reached, VLC that quits, Stremio that restarts. Only a person changes it, or a new start of the app.
+- [ ] Check `here()` in `bridge.js`: it goes on with the video on the PC when someone presses play and the app is silent for 8 seconds. That is right when the app is gone, but not when only the link drops for a moment.
+- [ ] Picking "This PC" again closes VLC in the same way as `Manager.release`: only when this app opened it and nothing else plays in it.
+
+*Tests:* a settings file with a TV in `target` still starts on "This PC" and sends nothing to that TV. After picking a TV, each case above leaves `target` alone.
+
+**The owner checks:** open the app and play something: it plays on the PC. Pick the TV: VLC opens and the video moves there. The next episode stays on the TV.
+
+## Step 2: the controls inside Stremio, and one icon
+
+### First look, build nothing
+
+In the real Stremio (`tests/real_stremio.py`, on "This PC"):
+
+- [ ] What closing the window does. Stremio has a setting "quit on close". When it is off, the window is probably only hidden next to the clock. Its page is told when the window changes (`win-visibility-changed`, `win-state-changed`), through the connection that `bridge.js` already stands in. See which message comes with closing, hiding and minimizing. Minimizing must never stop anything.
+- [ ] Whether the panel can sit under Stremio's bar and menus. In the web version the layers of the player are siblings with `z-index: 0`, so their order in the page decides: video, background picture, loading logo, then the bars and menus. Class names have a random ending, so never use a full one.
+- [ ] Whether Stremio's own background picture can show during a TV video. It exists, but is only drawn until the video is loaded.
+- [ ] Write down here what was found. If the picture can't sit under the bar, leave it out and keep the text and buttons.
+
+### Build
+
+- [ ] **`panel.js`**, a new file next to `bridge.js`, also in `build.py`. It is separate, so that an error in it can't stop the video. It sits in a shadow root, only adds its own layer and never changes Stremio's elements.
+- [ ] **The TV button**, at the top right next to the full screen button: "This PC" or the name of the TV. It opens a menu with this PC, every Apple TV and "Apple TV settings". Not at the bottom, because Stremio shows its own notices there.
+- [ ] **The panel** in the player, only while a video is on a TV: the message, title, episode, 30 seconds back and forward, the TV choice and the settings. With a problem: one line and one button. No play, bar, volume, subtitles or audio, because Stremio's own already control the TV.
+- [ ] Colours come from Stremio's own variables, such as `--accent-color` and `--modal-background-color`, with the normal colours as a fallback (`#7b5bf5`, `#0c0b11`, `#1a173e`). Stremio has themes and changes its look with the season.
+- [ ] Texts come from `situation.message`, and commands go through `Controls.do`, `Follower.choose` and the button of the message. Don't write a second version of any of them. The page may send only: a TV that exists, skip, the button of the current message, and "open the settings". Show titles and names with `textContent`.
+- [ ] The space bar and arrow keys keep working after a click on our buttons, and full screen too.
+- [ ] If the panel can't be placed, log it once and open our own window. The video goes on.
+- [ ] **One icon.** Opening the app opens Stremio. If Stremio was already open without the link, our window asks once to restart it, as now.
+- [ ] **Closing together.** `main.serve` now stops when its window has been gone for 4 seconds. It has to follow Stremio instead: when Stremio closes, stop the video, close VLC and stop. A link that drops, or Stremio restarting for its own update, must not stop the app. `Follower.look` already waits 10 seconds for that during a video.
+- [ ] **Our window** opens for: no Apple TV yet, Stremio that isn't found, doesn't start or can't be linked, an update that is ready while nothing plays, and "Apple TV settings". The full controls stay there as a backup. Give it Stremio's colours. The phone uses the same page.
+- [ ] Opening the app twice brings Stremio to the front.
+
+*Tests:* no panel without a video on a TV; a panel that throws leaves the video alone; a title with HTML shows as plain text; an unknown command is refused; closing Stremio stops everything; a short loss of the link and minimizing don't.
+
+**The owner checks:** open one icon. Pick the TV in Stremio, play, skip, full screen, open a menu of Stremio over the panel. Close Stremio: the video stops, VLC closes and nothing keeps running.
+
+## Step 3: an installer
+
+Made with [Inno Setup](https://jrsoftware.org/isinfo.php).
+
+### Moving over from the .exe
+
+**The automatic update can do this too.** An installed version only looks for a file with the exact name `Stremio-to-Apple-TV.exe` (`read_release` in `update.py`), and leaves every other file in the release alone. So:
+
+1. The release holds the .exe and the .zip as always, plus `Stremio-to-Apple-TV-Setup.exe`.
+2. The old version updates itself to the new .exe as usual.
+3. The new .exe sees that it isn't installed, and offers it once: "Install it as a normal program?" Yes, or Not now. In the settings it stays possible.
+4. After a yes it downloads the installer in the same way as an update, with the same check of size and SHA-256, starts it and closes itself.
+
+Never give the installer the old file name: old versions would put it in the place of the app.
+
+### Build
+
+- [ ] `installer.iss`: for this user only, without administrator rights ([`PrivilegesRequired=lowest`](https://jrsoftware.org/ishelp/topic_setup_privilegesrequired.htm)), in `%LOCALAPPDATA%\Programs\Stremio to Apple TV`. A Start menu entry, and a desktop icon as a choice. **Nothing that starts with Windows.**
+- [ ] The settings stay in `%APPDATA%\stremio-appletv.json`, so paired Apple TVs and phones move along by themselves. The installer never touches that file.
+- [ ] The app in that folder has the same file name as now, `Stremio to Apple TV.exe`, so updates keep the Start menu entry working.
+- [ ] **Updates stay as they are:** `swap` puts the new .exe in place, for an installed app too. That works because the user may write in that folder, and it keeps the previous version. Only add: after an update, write the new version number to the app's entry in Windows' list of programs. Changes to the installer itself don't reach people who already installed it.
+- [ ] Uninstalling closes the app and removes the whole folder, also "(previous)" and a half download. It asks whether the paired Apple TVs and phones should be forgotten too. Standard is no.
+- [ ] Afterwards the app says that the old .exe can be deleted. It doesn't delete it by itself.
+- [ ] `build.py` makes the installer too, and the build tries it: install without questions, start, check the version, uninstall, and see that the folder is gone. Look first whether GitHub's Windows machine has Inno Setup. If not, download a fixed version and check its SHA-256.
+- [ ] `README.txt` starts with the installer. The .exe without installing stays possible.
+
+**What the owner may notice once:** the Windows firewall may ask again, because the program is in a new place: private networks only. Windows may also warn that it doesn't know the installer, as it did for the .exe, because neither is signed.
+
+**The owner checks:** update as usual, press yes, and open it from the Start menu. The Apple TVs and phones are still there. The next update works as before.
+
+## Not in this plan
+
+| Idea | Why not |
+| --- | --- |
+| Watching on the iPhone | The owner wants to wait with it |
+| Starting from Stremio's own icon | The app would have to run in the background all the time, or change Stremio's shortcut |
+| A Stremio add-on | Add-ons give films and streams, not buttons |
+| Our whole window inside Stremio | Two play buttons and two time bars above each other |
+| Updates that run the installer again | A second way to update, next to one that works, and it keeps no previous version |
+| Starting with Windows | The owner doesn't want it |
+
+## Not checked
+
+- Everything about Stremio's page was read in the web version on 29 December 2026, not in the Windows app.
+- What closing Stremio does on Windows.
+- Whether the Windows firewall asks again.
