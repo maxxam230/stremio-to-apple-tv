@@ -17,7 +17,7 @@ Done and on `main`:
 - [x] IntelliJ project with run buttons (`docs/intellij.md`). Made by hand, **not yet opened in a real IntelliJ**.
 - [x] `CLAUDE.md`, `docs/architecture.md`, and a stand-in for VLC (`tests/fake_vlc.py`).
 
-What has a tick below is built, on the branch `version-1.2.0`. The rest is design, not code.
+What has a tick below is built.
 
 What the owner saw on real hardware:
 
@@ -159,8 +159,8 @@ Files: `window.html`, `update.py`, `manager.py`, tests.
 - [x] Look for duplicate and unused code once more.
 - [x] Update `docs/architecture.md`, `CLAUDE.md`, `README.md` and `README.txt` so they describe the code as it is. Tick this plan.
 - [x] Look through the changes since 1.1.1 for personal information, secrets and links.
-- [ ] Run `tests/real_stremio.py` once more on the finished code.
-- [ ] Add 1.2.0 to `CHANGELOG.md`, in words for users. Set `VERSION` to 1.2.0 in the last commit and push.
+- [x] Run `tests/real_stremio.py` once more on the finished code.
+- [x] Add 1.2.0 to `CHANGELOG.md`, in words for users. Set `VERSION` to 1.2.0 in the last commit and push.
 - [ ] Check that the build succeeded and made a draft with the .exe and the zip.
 - [ ] **Stop. Tell the owner that the draft is ready.** They publish it: Releases, the pencil, Publish release. Then they update their installed app through its own pop-up, which is the real test of updating.
 

@@ -1,6 +1,6 @@
 # How the app works
 
-This describes the code as it is on this branch. Update it in the same commit as the code.
+This describes the code of version 1.2.0. Update it in the same commit as the code.
 
 ## In one picture
 
