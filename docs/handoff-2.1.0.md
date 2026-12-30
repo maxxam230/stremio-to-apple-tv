@@ -16,6 +16,7 @@ Keep this up to date after each part: when, what was done, and what was decided.
 | When | What |
 |---|---|
 | 30 December 2026, 03:45 | Paused at the owner's request, so that 2.0.2 can be finished first. The owner asked that the work goes on by itself at 05:20. |
+| 30 December 2026, 03:50 | The phone page can play the film: `app/watch.js`, with `phone.js`, `phone.html` and `phone.css`. The phone icon in Stremio's menu (`panel.js`), and one `numberOf` for "Season 1, episode 2" (`icons.js`). **Written, not tried yet.** First thing to do: play a film in a real browser. Chromium from Playwright plays H.264, AAC and HLS, and `server.js` from `Stremio/stremio-shell-ng` runs with Node and ffmpeg (`APP_PATH`, `FFMPEG_BIN`, `FFPROBE_BIN`, `NO_HTTPS_SERVER=1`, `CASTING_DISABLED=1`). Then the owner asked to wait for 2.0.2. |
 
 ## What is done
 
@@ -71,11 +72,11 @@ Tried with Stremio's own server 4.25.2, from its public repository `Stremio/stre
 
 ## What is left
 
-- [ ] **The phone page** (step 5 of the plan): one `<video>` that is never replaced, one method that compares the task with it, and the choices above. An iPhone has no full screen for a page, only for the video itself (`webkitEnterFullscreen`), so there the double tap and the subtitle size are Apple's own.
-- [ ] The phone in the menu inside Stremio (`panel.js`), with a phone icon. `Manager.panel` sends its `kind` already.
+- [ ] **The phone page** (step 5 of the plan), written but not tried: one `<video>` that is never replaced, one method that compares the task with it, and the choices above. An iPhone has no full screen for a page, only for the video itself (`webkitEnterFullscreen`), so there the double tap and the subtitle size are Apple's own.
+- [ ] Written, not tried: the phone in the menu inside Stremio (`panel.js`), with a phone icon. `Manager.panel` sends its `kind` already.
 - [ ] The name of a phone in the window: `manage` has `name_phone` already.
 - [ ] **The Status tab** (step 0 of the plan), with how much goes over the network. `base.network_kind` says Wi-Fi or cable already.
-- [ ] "Season 1, episode 2" is still made in both `panel.js` and `phone.js`.
+- [x] "Season 1, episode 2" is made once, in `icons.js`.
 - [ ] Tests: everything under "Tests that must exist" in the plan. Start with a stand-in for a phone and for the converter in `tests/stage.py`.
 - [ ] A test in a real browser that a film plays, skips and changes its subtitles.
 - [ ] The docs and the list of features (step 6), with the three old names in `architecture.md` if 2.0.2 didn't fix those. This file goes away then, and what stays true goes into the plan.
