@@ -1,5 +1,7 @@
 # What the test of 2.0.1 showed, and the plan for 2.0.2
 
+> **Finished.** The owner did the test at the end of this file with 2.0.2 on the real Apple TV on 30 December 2026: everything works. It is published.
+
 > **For the agent that makes 2.0.2.** Start here. The owner tried 2.0.1 on the real Apple TV on 30 December 2026. Everything that you need is in this file. **Don't research or redesign: apply, check, finish.** Never use the real Apple TV (rule 11).
 
 ## Start here

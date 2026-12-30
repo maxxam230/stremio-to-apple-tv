@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Current work: [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md).** What went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it. All of it is built. It waits for the owner's own test, which is at the end of that file. After that comes [docs/plan-2.1.0.md](docs/plan-2.1.0.md); don't start on it before 2.0.2 is published. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
+**Current work: [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md).** What went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it. All of it is built, tested by the owner on the real Apple TV, and published. Next is [docs/plan-2.1.0.md](docs/plan-2.1.0.md), which isn't started. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
 
 [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
 
