@@ -1,6 +1,6 @@
 # Handoff: where 2.1.0 is, and how to go on
 
-> **For the agent that goes on with 2.1.0.** Read `CLAUDE.md`, then this file, then `docs/plan-2.1.0.md`. Where they differ, this file wins: it is newer. If the plan isn't in `docs/` on this branch, it is on the owner's laptop and comes along with 2.0.2.
+> **For the agent that goes on with 2.1.0.** Read `CLAUDE.md`, then this file, then `docs/plan-2.1.0.md`. Where they differ, this file wins: it is newer.
 
 ## Start here
 
@@ -8,6 +8,14 @@
 2. **2.0.2 comes first.** Once it is on `main` (or on the branch `version-2.0.2`), merge it into this branch before you write anything new. See "Merging 2.0.2" below.
 3. Then do "What is left" from top to bottom. Commit and push after each part.
 4. Nothing goes to `main`, and nothing is published, before the owner has tested it and says yes.
+
+## Logbook
+
+Keep this up to date after each part: when, what was done, and what was decided.
+
+| When | What |
+|---|---|
+| 30 December 2026, 03:45 | Paused at the owner's request, so that 2.0.2 can be finished first. The owner asked that the work goes on by itself at 05:20. |
 
 ## What is done
 
