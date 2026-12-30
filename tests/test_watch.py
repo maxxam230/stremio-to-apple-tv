@@ -59,9 +59,9 @@ class Watch(OnStage):
         await ready.wait()
         await self.page.ask("Page.enable")
         await self.page.ask("Page.addScriptToEvaluateOnNewDocument", source=PRETEND)
-        await self.page.ask("Page.navigate", url=f"{home}{key}/")
+        await self.page.ask("Page.navigate", 60, url=f"{home}{key}/")  # the first Edge on a slow PC takes its time
         self.phone = s.manager.phones.screens[0]
-        await until(lambda: self.phone.here)
+        await until(lambda: self.phone.here, 60)
         await self.sees("s.message")
         return s
 
