@@ -63,13 +63,14 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(job.cancel)
         await ready.wait()
         app_folder = Path(__file__).parent.parent / "app"
-        for _ in range(100):
-            try:
-                if await self.js("!!window.__tv && document.readyState === 'complete'"):
-                    break
-            except RuntimeError:
-                pass  # it is just going to the page
-            await asyncio.sleep(0.05)
+        async with asyncio.timeout(60):  # Edge on a slow PC takes its time, and our controls need the whole page
+            while True:
+                try:
+                    if await self.js("!!window.__tv && document.readyState === 'complete'"):
+                        break
+                except RuntimeError:
+                    pass  # it is just going to the page
+                await asyncio.sleep(0.05)
         icons, panel = ((app_folder / name).read_text("utf-8") for name in ("icons.js", "panel.js"))
         await self.js(f"(() => {{ {icons}\n{panel} }})()")
 

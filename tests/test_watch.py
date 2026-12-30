@@ -200,6 +200,8 @@ class Watch(OnStage):
     async def test_moving_to_the_pc_keeps_the_page(self):
         """The film leaves the phone. Its title and buttons stay on the page, and slide to their new place."""
         s = await self.plays()
+        # A PC can have its animations switched off, as GitHub's has, and then nothing slides
+        await self.page.ask("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "no-preference"}])
         await self.sees("document.getElementById('title').textContent === 'A film'")
         await self.js("""window.empty = 0; window.slid = 0; setInterval(() => { if (document.getElementById('playing').hidden) empty++; }, 5);
           const animate = Element.prototype.animate; Element.prototype.animate = function (...a) { slid++; return animate.apply(this, a); }; 1""")
