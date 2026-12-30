@@ -132,7 +132,7 @@ class Manager:
         then, so Windows would think that nothing happens."""
         while True:
             self.notice_sleep()
-            wanted = not self.released and any(p.vlc.ours and p.state() in ("loading", "playing") for p in self.players)
+            wanted = not self.released and any(p.vlc.connected and p.vlc.ours and p.state() in ("loading", "playing") for p in self.players)
             if wanted != self.awake:
                 self.awake = wanted
                 desktop.stay_awake(wanted)

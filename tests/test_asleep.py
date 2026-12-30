@@ -13,12 +13,12 @@ PLACE = 60_000
 
 
 class Asleep(FromStremio):
-    async def asleep(self, paused=True, while_asleep=lambda vlc: None):
+    async def asleep(self, paused=True, while_asleep=lambda vlc: None, start=PLACE):
         """A video on the TV, and then this PC sleeps for an hour."""
         change = mock.patch("stage.FakeVlc", KeepsItsLast)
         change.start()
         self.addCleanup(change.stop)
-        s = await self.playing(PLACE)
+        s = await self.playing(start)
         await s.knows_length()
         await s.settled()
         if paused:
@@ -130,6 +130,59 @@ class Asleep(FromStremio):
         await s.plays(PLACE)
         self.went_on(s, 1)
 
+    async def test_pause_while_vlc_opens(self):
+        s = await self.asleep()
+        await asyncio.sleep(2.5)
+        slow = s.player.remote.open
+
+        async def open(link):
+            await asyncio.sleep(1.5)
+            await slow(link)
+        s.player.remote.open = open
+        await s.stremio("pause", value=False)
+        await asyncio.sleep(0.7)
+        await s.stremio("pause", value=True)
+        await asyncio.sleep(4)
+        self.assertEqual((s.vlc.playing, s.now["state"]), (False, "paused"))
+        await s.stremio("pause", value=False)
+        await s.plays(PLACE)
+
+    async def test_another_episode_when_vlc_was_closed(self):
+        def restart(vlc):
+            vlc.quit()
+            vlc.open = True
+        s = await self.asleep(while_asleep=restart)
+        await s.stremio("stop", id=s.number)
+        s.play_in_stremio("two")
+        await until(lambda: s.vlc.count("openURL") == 1, 20)
+        await s.plays(0)
+        self.went_on(s, 1)
+
+    async def test_leaving_the_player_opens_nothing(self):
+        for wait in (0, 13):
+            with self.subTest(wait=wait):
+                s = await self.asleep(while_asleep=lambda vlc: vlc.quit())
+                await asyncio.sleep(wait)
+                await s.stremio("stop", id=s.number)
+                await asyncio.sleep(14 - wait)
+                self.assertEqual((s.vlc.count("launch"), s.vlc.count("button")), (0, 0))
+
+    async def test_skip_while_the_tv_played_on(self):
+        s = await self.asleep(paused=False)
+        await s.stremio("seek", to=200_000)
+        await s.plays(200_000)
+        self.went_on(s)
+
+    async def test_closed_on_the_tv_near_the_beginning(self):
+        def close(vlc):
+            vlc.url, vlc.playing = None, False
+        s = await self.asleep(while_asleep=close, start=0)
+        await asyncio.sleep(2)
+        await s.stremio("pause", value=False)
+        await until(lambda: s.vlc.count("openURL") == 1, 25)
+        await s.plays()
+        self.went_on(s, 1)
+
     async def test_this_pc_and_back(self):
         s = await self.asleep()
         await s.follower.choose("pc")
@@ -179,6 +232,16 @@ class Forgotten(FromStremio):
         await s.stremio("pause", value=False)
         await s.plays(150_000)
         self.assertEqual(s.vlc.count("openURL"), 1)
+
+    async def test_with_its_subtitles_and_audio_at_once(self):
+        s = await self.forgotten()
+        s.subs = {"id": "a", "url": f"{s.films}/s.srt", "delay": 0}
+        await s.follower.linked()
+        await s.press("play")
+        await until(lambda: s.vlc.count("subtitles") == 1)
+        await s.plays(150_000)
+        await asyncio.sleep(3)
+        self.assertEqual((s.vlc.count("open"), s.follower.session.audio), (1, "0:2"))
 
     async def test_nothing_on_the_page(self):
         s = await self.forgotten()

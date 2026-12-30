@@ -237,12 +237,18 @@ class FakeVlc:
 class FakeRemote:
     """In place of appletv.Remote."""
     host, paired, atv, PATIENCE = HERE, True, None, 4
+    slow = 0  # seconds to make a new connection
 
     def __init__(self, vlc):
         self.vlc, self.reachable = vlc, True
 
     def drop(self):
-        pass
+        self.atv = None
+
+    async def connect(self):
+        if not self.atv:
+            await asyncio.sleep(self.slow)
+            self.atv = self
 
     async def open(self, link):
         if not self.reachable:
@@ -252,4 +258,5 @@ class FakeRemote:
             await self.vlc.link(link)
 
     async def press(self, button):
+        await self.connect()
         await self.vlc.press(button)

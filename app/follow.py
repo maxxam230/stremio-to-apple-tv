@@ -75,6 +75,7 @@ class Follower:
         self.panel = True  # whether our controls have a place in its page
         self.linked_at = 0.0
         self.closing = False
+        self.taking = None  # the task that takes a video from Stremio's page
         self.poke = asyncio.Event()  # the TV did something, so tell Stremio now
         self.clear()
 
@@ -243,6 +244,11 @@ class Follower:
 
     async def take_up(self):
         """This app has no video. When Stremio's page still has one, go on with that, but wait until someone presses play."""
+        if not self.taking or self.taking.done():
+            self.taking = asyncio.create_task(self._take_up())
+        await asyncio.wait({self.taking})
+
+    async def _take_up(self):
         try:
             found = await self.on_page()
         except (RuntimeError, asyncio.TimeoutError, ConnectionError):
@@ -316,6 +322,7 @@ class Follower:
                 s.at = p.place()
             if s.stage != "choosing" and does in ("playing", "paused"):
                 s.stage, s.at, self.moving = "playing", p.place(), False
+                p.connect_in_time()
                 if does == "playing" and p.is_almost_over():
                     log("the video ended")
                     s.stage, s.why, ended = "over", "ended", True
@@ -474,31 +481,36 @@ class Follower:
             s.stage, s.why = "over", "tv"  # so the message has a button to go on
             if not player.vlc.has_video:
                 player.vlc.mark(s.at)  # the window and the phones show this place
-            await asyncio.wait({asyncio.create_task(self.probe(s))}, timeout=3.2)
-            if s.stage == "over":
-                self.hears(s, m.get("audio"))
+            asyncio.create_task(self.probe(s))
+            await self.until_chosen(s)
+            self.hears(s, m.get("audio"))
             return
         log("playing on", player.name)
-        began = time.monotonic()
         # Open VLC now, and use that time for Stremio to choose its subtitles.
         ready = asyncio.create_task(player.make_ready())
         asyncio.create_task(self.probe(s))
         asyncio.create_task(self.warm(player, s.video))
-        known = None
+        await self.until_chosen(s)
+        if self.session is not s or s.stage != "choosing":
+            return
+        await ready
+        if self.session is s and s.stage == "choosing":
+            self.show(s.at)
+
+    async def until_chosen(self, s):
+        """Wait until it is known which subtitles and audio track Stremio picks for this video, but not too long."""
+        began, stage, known = time.monotonic(), s.stage, None
         while time.monotonic() - began < 3.2:
             await asyncio.sleep(0.1)
-            if self.session is not s or s.stage != "choosing":
+            if self.session is not s or s.stage != stage:
                 return
             if s.tracks is not None and known is None:
                 known = time.monotonic()
                 await self.tell()
             # Stremio picks its audio track a moment after it hears which ones there are.
             audio_done = known and (len(s.tracks) < 2 or time.monotonic() - known > 0.5)
-            if audio_done and (self.subs[0] or self.latest.get("settled")):
+            if audio_done and (self.subs[0] or self.latest.get("settled") and not self.latest.get("subs")):
                 break
-        await ready
-        if self.session is s and s.stage == "choosing":
-            self.show(s.at)
 
     async def warm(self, player, video):
         """Find out where the link leads while Stremio is still choosing."""
@@ -549,6 +561,10 @@ class Follower:
         """Go on. A video that was stopped on the TV opens again."""
         s = self.session
         if s.stage == "over":
+            if self.taking and not self.taking.done():
+                await asyncio.wait({self.taking})  # its subtitles and audio track
+                if self.session is not s:
+                    return
             self.player.wish(False)
             self.show(s.at)  # it was stopped on the TV
         elif s.stage == "choosing":

@@ -88,6 +88,35 @@ class TheEnd(FromStremio):
         await asyncio.sleep(3)  # VLC says it too, a moment later
         self.assertEqual((s.ended, s.vlc.count("closed"), s.message["title"]), (1, 1, "The video ended"))
 
+    async def test_connects_with_the_tv_in_time(self):
+        s = await self.playing(590_000)
+        s.player.remote.drop()
+        s.player.remote.slow = 2.5
+        await self.next_one(s)
+
+    async def test_the_button_comes_too_late(self):
+        """It ran out after all. Then menu would leave VLC, and only the home screen takes its old screen away."""
+        s = await self.playing(596_000)
+        s.player.remote.drop()
+        s.player.remote.slow = 3
+        await until(lambda: s.ended == 1, 20)
+        await s.stremio("stop", id=s.number)
+        s.play_in_stremio("two")
+        await until(lambda: s.vlc.count("open") == 2, 20)
+        await s.plays(1000)
+        self.assertEqual([v for w, v in s.vlc.log if w == "button"], ["home"])
+        self.smooth(s)
+
+    async def test_it_ran_out_while_nobody_looked(self):
+        s = await self.playing(594_000)
+        s.player.is_almost_over = lambda: False
+        await until(lambda: s.ended == 1, 20)
+        await s.stremio("stop", id=s.number)
+        s.play_in_stremio("two")
+        await until(lambda: s.vlc.count("open") == 2, 20)
+        await s.plays(1000)
+        self.smooth(s)
+
     async def test_pause_near_the_end(self):
         s = await self.playing(592_000)
         await s.settled()
@@ -95,8 +124,8 @@ class TheEnd(FromStremio):
         await asyncio.sleep(9)
         self.assertEqual((s.ended, s.vlc.count("button")), (0, 0))
         await s.stremio("pause", value=False)
-        await until(lambda: s.ended == 1, 20)
-        self.assertEqual((s.vlc.count("ran out"), s.vlc.count("button")), (0, 1))
+        await until(lambda: s.ended == 1 and s.vlc.count("button") == 1, 20)
+        self.assertEqual(s.vlc.count("ran out"), 0)
 
     async def test_not_paired_plays_to_the_end(self):
         s = await self.playing(594_000)
