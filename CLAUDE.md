@@ -82,7 +82,7 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 
 ## Releases
 
-`app/version.py` holds the version. A push to `main` runs the tests, builds the .exe and starts it. If that version has no release yet, it makes a **draft** with the text from `CHANGELOG.md`. The owner publishes it on the Releases page. A pull request is tested and built too, but makes no release. A push to another branch builds nothing.
+`app/version.py` holds the version. A push to `main` runs the tests, builds the .exe and starts it. If that version has no release yet, it makes a **draft** with the text from `CHANGELOG.md`. The owner publishes it on the Releases page. A pull request is tested and built too, but makes no release. A push to another branch builds nothing, and neither does a change in only `docs/`, `.idea/`, `CLAUDE.md`, `README.md` or `.gitignore` (`paths-ignore` in `build.yml`).
 
 - Change `VERSION` only when everything is finished, in the last commit.
 - A published version can't be changed any more (immutable releases). A fix needs a new number.
