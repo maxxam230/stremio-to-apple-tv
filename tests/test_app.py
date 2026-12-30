@@ -371,7 +371,7 @@ class Phone(AtHome):
 
     async def test_only_what_a_phone_may_do(self):
         _, key = await self.pair()
-        self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": "pause"}))[0], 409)  # allowed, but there is no TV
+        self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": "pause"}))[0], 200)  # allowed, although nothing plays
         for refused in ("update", "volume_up", "volume_down"):
             self.assertEqual((await self.ask(f"/phone/{key}/controls/do", {"do": refused}))[0], 403)
         self.assertEqual((await self.ask(f"/phone/{key}/target", {"id": "unknown"}))[0], 403)

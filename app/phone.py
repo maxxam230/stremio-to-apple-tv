@@ -2,7 +2,8 @@
 
 The QR code holds a code that works once, for ten minutes. The phone trades it for its own key, which stays in the
 address of its page, so that a shortcut on the home screen keeps working. This PC only stores a fingerprint of the key.
-A phone can control the video and pick the TV. It can't add TVs, change settings or see links.
+A phone can control the video, pick the TV, and play the video itself (phone_player.py). It can't add TVs, change settings
+or see links.
 """
 import hashlib
 import io
@@ -20,6 +21,7 @@ from zeroconf.asyncio import AsyncServiceInfo
 import base
 import controls
 import media
+import phone_player
 import window
 from window import HEADERS
 
@@ -58,6 +60,16 @@ class Phones:
         self.codes = {}  # code -> until when it works
         self.pictures = {}  # short name -> link
         self.service = None
+        self.screens = [self.screen(p) for p in self.paired]  # every paired phone can play the video too
+
+    def screen(self, phone):
+        player = phone_player.PhonePlayer(self.manager.session, phone)
+        player.on_change = self.manager.follower.poke.set
+        return player
+
+    def screen_of(self, request):
+        """The player of the phone that asks this."""
+        return self.manager.player(self.phone_of(request.match_info["key"])["id"])
 
     @property
     def paired(self):
@@ -123,15 +135,29 @@ class Phones:
         self.codes = {}
 
     async def remove(self, id):
+        """Forget this phone. What it plays stops."""
+        for screen in [s for s in self.screens if s.id == id]:
+            await self.manager.take_back(screen)
+            await screen.leave()
+            self.screens.remove(screen)
         base.CONFIG["phones"] = [p for p in self.paired if p["id"] != id]
         base.save_config()
+
+    async def rename(self, id, name):
+        """Give a phone a name of its own, for when two people have the same kind."""
+        name = " ".join(name.split())[:30]
+        phone = next((p for p in self.paired if p["id"] == id), None)
+        if phone and name:
+            phone["name"] = self.manager.player(id).name = name
+            base.save_config()
 
     # -- pages -----------------------------------------------------------------------
     def routes(self):
         return [web.get("/phone/ping", self.ping), web.get("/phone/icon.png", self.icon), web.get("/icon.png", self.icon),
                 web.get("/phone/pair/{code}", self.pair_page), web.post("/phone/pair/{code}", self.pair),
                 *window.pages("/phone/{key}/", "phone"), web.get("/phone/{key}/window", self.tell), web.post("/phone/{key}/controls/do", self.do),
-                web.post("/phone/{key}/target", self.target), web.get("/phone/{key}/picture/{name}", self.show_picture)]
+                web.post("/phone/{key}/target", self.target), web.get("/phone/{key}/picture/{name}", self.show_picture),
+                web.post("/phone/{key}/playing", self.playing), web.get("/phone/{key}/video/{token}/{path:.+}", self.video), web.get("/phone/{key}/subs/{token}", self.subtitles)]
 
     async def ping(self, _request):
         return web.Response(text="ok", headers={"Access-Control-Allow-Origin": "*"})
@@ -152,6 +178,7 @@ class Phones:
         key = secrets.token_urlsafe(24)
         phone = {"id": secrets.token_hex(6), "name": f"{kind} {max(numbers) + 1}" if numbers else kind, "key": fingerprint(key)}
         self.paired.append(phone)
+        self.screens.append(self.screen(phone))
         base.save_config()
         base.log("Phones:", phone["name"], "connected")
         return web.json_response({"key": key, "name": f"http://{self.name}:{base.PORT}"}, headers=HEADERS)
@@ -186,22 +213,55 @@ class Phones:
     # -- what a phone sees and does ----------------------------------------------------
     async def tell(self, request):
         """Let the phone's page hear what goes on, until the phone is removed."""
-        key = request.match_info["key"]
-        return await window.keep_telling(await window.begin(request), lambda: self.status(self.manager.status()) if self.phone_of(key) else None, 0.2)
+        key, page = request.match_info["key"], request.query.get("page", "")[:40]
+
+        def look():
+            phone = self.phone_of(key)
+            return self.status(self.manager.status(), phone["id"], page) if phone else None
+        return await window.keep_telling(await window.begin(request), look, 0.2)
 
     async def do(self, request):
         return await window.command(self.manager, self.command(await window.asked(request)), "phone", self.phone_of(request.match_info["key"])["name"])
 
     async def target(self, request):
-        """A phone picks another TV, or the PC."""
-        id = (await window.asked(request)).get("id")
-        if id != "pc" and self.manager.player(id) is None:
+        """A phone picks another TV, the PC or itself. Never another phone."""
+        id, own = (await window.asked(request)).get("id"), self.phone_of(request.match_info["key"])
+        if id not in ("pc", own["id"], *(p.id for p in self.manager.players)):
             raise web.HTTPForbidden()
-        await self.manager.follower.choose(id, self.phone_of(request.match_info["key"])["name"])
+        await self.manager.follower.choose(id, own["name"])
         return web.json_response({})
 
-    def status(self, full):
-        """The same as the app's window, without links, the log, and what only the PC can change."""
+    # -- what a phone plays itself -----------------------------------------------------
+    async def playing(self, request):
+        """The phone says what its film does. This is also how the PC knows that its page is open."""
+        try:
+            m = await request.json()
+        except ValueError:
+            raise web.HTTPBadRequest()
+        if not base.fits(m, phone_player.SAYS):
+            raise web.HTTPBadRequest()
+        screen = self.screen_of(request)
+        screen.bye(m["page"]) if m.get("bye") is True else screen.hear(m)
+        return web.json_response({})
+
+    async def video(self, request):
+        """A piece of the film that this phone plays. The address only works for this phone, until its next film."""
+        converter = self.screen_of(request).converter
+        if converter is None or not secrets.compare_digest(converter.token, request.match_info["token"]):
+            raise web.HTTPNotFound()
+        return await converter.answer(request, request.match_info["path"])
+
+    async def subtitles(self, request):
+        text = self.screen_of(request).subtitles.get(request.match_info["token"])
+        if text is None:
+            raise web.HTTPNotFound()
+        return web.Response(text=text, content_type="text/vtt", headers=HEADERS)
+
+    def status(self, full, id="", page=""):
+        """The same as the app's window, without links, the log, and what only the PC can change. Each phone also gets what it
+        should play itself."""
+        own = self.manager.player(id)
+        tvs = [{**p.row(), **({"name": "This phone"} if p is own else {})} for p in self.manager.listed(id)]
         now = full["now"] and dict(full["now"])
         if now:
             info = now["info"] = dict(now["info"])
@@ -213,8 +273,8 @@ class Phones:
                 c = now["choices"]
                 now["choices"] = {**c, "sub": c["sub"] and short(c["sub"]),
                                   "subs": [{"id": short(t["id"]), "lang": t["lang"], "label": base.without_links(t["label"]), "origin": base.without_links(t["origin"])} for t in c["subs"]]}
-        return {"phone": True, "message": self.manager.message(phone=True), "target": full["target"], "now": now, "version": full["version"], "updating": None, "update": None,
-                "found": [], "phones": [], "tvs": full["tvs"]}
+        return {"phone": True, "message": self.manager.message(phone=id or "a phone"), "own": id, "task": own.order_for(page) if own else None, "target": full["target"], "now": now, "version": full["version"], "updating": None, "update": None,
+                "found": [], "phones": [], "tvs": tvs}
 
     def command(self, body):
         """What the phone asks for, checked and in the app's own words."""

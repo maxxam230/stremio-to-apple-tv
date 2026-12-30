@@ -63,7 +63,7 @@ async def asked(request):
         body = await request.json()
     except ValueError:
         raise web.HTTPBadRequest()
-    if not isinstance(body, dict) or not all(isinstance(body.get(k, ""), str) for k in ("do", "id")) or not isinstance(body.get("tv"), str | None):
+    if not isinstance(body, dict) or not all(isinstance(body.get(k, ""), str) for k in ("do", "id", "name")) or not isinstance(body.get("tv"), str | None):
         raise web.HTTPBadRequest()
     return body
 
@@ -121,7 +121,7 @@ def routes(manager):
         do = {"scan": manager.scan, "pair": manager.pair, "code": manager.code, "cancel": manager.cancel, "remove": manager.remove,
               "fix": manager.fix, "again": manager.again, "quit": manager.quit, "icon": manager.show_icon, "no_setup": manager.updates.no_setup, "console": manager.show_console, "target": manager.follower.choose,
               "update": manager.updates.install, "ignore_update": manager.updates.ignore, "look": manager.updates.look, "resize": manager.resize,
-              "invite": manager.phones.invite, "cancel_invite": manager.phones.cancel_invite, "remove_phone": manager.phones.remove}.get(body.pop("do", None))
+              "invite": manager.phones.invite, "cancel_invite": manager.phones.cancel_invite, "remove_phone": manager.phones.remove, "name_phone": manager.phones.rename}.get(body.pop("do", None))
         if do is None:
             raise web.HTTPNotFound()
         try:
