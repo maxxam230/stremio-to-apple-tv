@@ -39,8 +39,9 @@ class Blank(unittest.IsolatedAsyncioTestCase):
     async def follow(self, begin):
         """Connect to the blank page, and do this."""
         self.assertIsNone(await self.page.find(self.port))
-        found = await self.page.find(self.port, blank=True)
-        self.assertTrue(found)
+        async with asyncio.timeout(60):  # Edge on a slow PC can take longer than the 2 seconds that find gives it
+            while not (found := await self.page.find(self.port, blank=True)):
+                await asyncio.sleep(0.1)
         done = asyncio.get_running_loop().create_future()
 
         async def run():
