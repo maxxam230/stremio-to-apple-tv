@@ -1,5 +1,14 @@
 # Changes
 
+## 2.0.2
+
+- The next episode that starts by itself has a picture again, and not only sound. For that, a video on the TV now stops one and a half seconds before its end.
+- After the PC slept, press play in Stremio or on your phone, and the video goes on where it was. Before, nothing happened.
+- The PC doesn't go to sleep by itself while a video plays on the TV. The screen can still go off, and closing the lid still works.
+- The settings open again when the console is on.
+- After an update of the app, Stremio closes and opens again, so that the new version works right away.
+- Stremio loads once when you open it, and no longer twice.
+
 ## 2.0.1
 
 - Going from one video on the TV to another works again: no sound of the last video, and VLC doesn't close.

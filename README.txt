@@ -28,6 +28,8 @@ EVERY TIME
 WHILE IT PLAYS
 - Use Stremio, a phone or the Apple TV remote. They follow each other. The laptop goes first: for
   3 seconds, a phone or the TV remote can't undo what you did there.
+- While a video plays on the TV, the PC doesn't go to sleep by itself. If it did sleep, press play in Stremio
+  or on your phone: the video goes on where it was.
 - VLC stays open between videos. If someone stops the video on the TV, press Continue or Play.
 - The left and right arrow keys skip 30 seconds, and so do the buttons in the player. Quick presses
   become one jump. Space pauses.
@@ -74,7 +76,7 @@ YOUR PHONE AS THE REMOTE
 UPDATES
 - The app asks GitHub if there is a newer version when it opens, and every hour. Then a window
   asks if you want it: Yes, No, or Ignore this update. Later you only see a dot on the button at the
-  top right of Stremio. It never updates by itself.
+  top right of Stremio. It never updates by itself. After an update, Stremio closes and opens again.
 - To look yourself: "Apple TV settings", then Updates and "Check for updates".
 - The installed app gets its new version from the new installer, which asks nothing. To go back, download
   the older installer from the Releases page.

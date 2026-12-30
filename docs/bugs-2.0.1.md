@@ -167,12 +167,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] Applied, with a doc comment for `is_almost_over`, and 1500 as a named value.
-- [ ] Not paired, or converted by Stremio (`burned`): as before. `menu` isn't possible, or the length isn't sure.
-- [ ] Paused in the last seconds: nothing closes until it plays on.
-- [ ] Skipping to the very end: Stremio hears "ended" once, and the next episode has a picture.
-- [ ] Stremio hears "ended" **once**, also when VLC says `ended` a moment later.
-- [ ] A new trap in `CLAUDE.md`: a video that ran out leaves VLC without a picture for the next one.
+- [x] Applied, with a doc comment for `is_almost_over`, and 1500 as a named value.
+- [x] Not paired, or converted by Stremio (`burned`): as before. `menu` isn't possible, or the length isn't sure.
+- [x] Paused in the last seconds: nothing closes until it plays on.
+- [x] Skipping to the very end: Stremio hears "ended" once, and the next episode has a picture.
+- [x] Stremio hears "ended" **once**, also when VLC says `ended` a moment later.
+- [x] A new trap in `CLAUDE.md`: a video that ran out leaves VLC without a picture for the next one.
 
 ## Fix 2: nothing works after the laptop slept
 
@@ -180,58 +180,59 @@ if __name__ == "__main__":
 
 **A second way it goes wrong, seen right after the first.** The app did have the video this time. The owner read the log aloud: "play from Stremio", "lost the connection to VLC, trying again", "VLC was closed (… after play)". It still didn't work, and the owner thought that something played on in the background. This fits a dead connection (read, not proven): after the sleep the websocket to VLC still looks open (`Vlc.connected`), so `play` goes into nothing, the connection breaks, and after 1.5 seconds `Vlc.watch` calls it closed. VLC itself may still be there, with the old video. After that the log said "opened VLC", "VLC closed the last video", "opened VLC". So VLC **wasn't** closed: it still had the old video, and "VLC was closed" was wrong. `Player.recover` did start. The second "opened VLC" fits `Player.close_video` after a video that had to be told to end (`Vlc.forced`), but the owner didn't read the rest of that line. Whether "sent the video" and "playing after" came next isn't known.
 
-- [ ] After a sleep, don't trust the old websocket. Close it and connect again **before** any command goes out, and only then decide whether VLC still has the video (`Vlc.is_same`).
-- [ ] When VLC turns out to be gone or in the background: open it again at the same spot, once, with a picture. Never leave the old sound playing.
-- [ ] After a sleep, 1.5 seconds (`blamed` in `Vlc.watch`) is too short to call VLC closed. Give it the time to connect again. When it is still there with the video, just go on: don't close it and open it again.
-- [ ] A test on the stand-in with a connection that is silently dead: it takes `play`, answers nothing, and breaks a moment later.
+- [x] After a sleep, don't trust the old websocket. Close it and connect again **before** any command goes out, and only then decide whether VLC still has the video (`Vlc.is_same`).
+- [x] When VLC turns out to be gone or in the background: open it again at the same spot, once, with a picture. Never leave the old sound playing.
+- [x] After a sleep, 1.5 seconds (`blamed` in `Vlc.watch`) is too short to call VLC closed. Give it the time to connect again. When it is still there with the video, just go on: don't close it and open it again.
+- [x] A test on the stand-in with a connection that is silently dead: it takes `play`, answers nothing, and breaks a moment later.
 
 **Not known:** which way the app lost the video. Likely `Follower.look`, which lets go when the link is away for more than 10 seconds, and a sleep counts as that. If the owner's log is with this file, look there first.
 
-- [ ] When Stremio's page has a video and the app has none, the app takes it up again, at the spot where it was. Not at `tv.load.start`: that is where it once began. `tv.last['time-pos']` in `bridge.js` has the right one.
-- [ ] It waits, **paused**. Waking up is no person who pressed play. Play then opens it on the TV.
-- [ ] Do it in one place, for `linked` and for a command that comes in without a session. `Follower.load` starts a video already, so use that.
-- [ ] A time jump is no lost link: when far more time passed than the loop waited, count the 10 seconds from then on.
-- [ ] After a sleep, the old connections to the Apple TV and VLC can be dead. Look at Task 3 of `plan-1.3.0.md`. Only drop the old connection, and never open VLC by itself here.
-- [ ] **While a video plays on a TV, Windows doesn't put the laptop to sleep.** The laptop sends the video, and Stremio itself plays nothing, so Windows may not notice. `SetThreadExecutionState` with `ES_CONTINUOUS | ES_SYSTEM_REQUIRED`, in `desktop.py`. Not while it is paused or over, and always given back when the app closes. The screen may still go off. Closing the lid still puts it to sleep.
-- [ ] Tests: asleep while paused and while playing, then play in Stremio, on the phone, and with "This PC" and back.
+- [x] When Stremio's page has a video and the app has none, the app takes it up again, at the spot where it was. Not at `tv.load.start`: that is where it once began. `tv.last['time-pos']` in `bridge.js` has the right one.
+- [x] It waits, **paused**. Waking up is no person who pressed play. Play then opens it on the TV.
+- [x] Do it in one place, for `linked` and for a command that comes in without a session. `Follower.load` starts a video already, so use that.
+- [x] A time jump is no lost link: when far more time passed than the loop waited, count the 10 seconds from then on.
+- [x] After a sleep, the old connections to the Apple TV and VLC can be dead. Look at Task 3 of `plan-1.3.0.md`. Only drop the old connection, and never open VLC by itself here.
+- [x] **While a video plays on a TV, Windows doesn't put the laptop to sleep.** The laptop sends the video, and Stremio itself plays nothing, so Windows may not notice. `SetThreadExecutionState` with `ES_CONTINUOUS | ES_SYSTEM_REQUIRED`, in `desktop.py`. Not while it is paused or over, and always given back when the app closes. The screen may still go off. Closing the lid still puts it to sleep.
+- [x] Tests: asleep while paused and while playing, then play in Stremio, on the phone, and with "This PC" and back.
 
 ## Fix 3: the settings don't open while the console is open
 
 **Cause (read, and it fits).** `main.show_window` looks for a window with a title that ends with "Stremio to Apple TV". The console is called "Log of Stremio to Apple TV" (`console.follow`), so that fits too. Then the console comes to the front, and the settings never open.
 
-- [ ] Give the console a title that doesn't end like that, such as "Stremio to Apple TV: log".
-- [ ] A test that `show_window` doesn't take the console for the settings. Use the real title of the console in it, not a copy of the text.
+- [x] Give the console a title that doesn't end like that, such as "Stremio to Apple TV: log".
+- [x] A test that `show_window` doesn't take the console for the settings. Use the real title of the console in it, not a copy of the text.
 
 ## Fix 4: after an update, Stremio doesn't close and open again
 
 **Cause (read).** `Follower.begin` leaves a Stremio that is already open alone. After an update it only loads its page again.
 
-- [ ] When the app starts with `--updated`, Stremio closes and opens again. `Follower.launch` does that already, so don't write a second way.
-- [ ] A normal start with Stremio open stays as it is.
-- [ ] `main.until_closed` must not take this for someone who closes Stremio. Look at `Follower.launching`.
-- [ ] Tests for both. To try it on the PC: start the built program with `--updated` while Stremio is open.
+- [x] When the app starts with `--updated`, Stremio closes and opens again. `Follower.launch` does that already, so don't write a second way.
+- [x] A normal start with Stremio open stays as it is.
+- [x] `main.until_closed` must not take this for someone who closes Stremio. Look at `Follower.launching`.
+- [x] Tests for both.
+- [ ] Not tried with the built program: an agent may not start it on this PC (rule 11). The first update from 2.0.2 shows it.
 
 ## Fix 5: Stremio sometimes visibly loads twice
 
 **Cause.** `Page.inject` loads the page again, because `bridge.js` has to be there before Stremio looks for its player. `Page.find` only accepts the page once it has Stremio's address, and that can be too late.
 
-- [ ] During a start that the app did itself: connect to the page on our own debugging port before it has that address, and add the scripts. If they were in time, no second load is needed. Keep the second load for when they weren't.
-- [ ] The scripts may only do something on a page that `page.is_stremio` accepts. Test that.
-- [ ] One line in the log: after how long the page was found, and whether it had to load again.
-- [ ] Twelve starts in the real Stremio, before and after, with the lock of `tests/only_this_pc.py`.
+- [x] During a start that the app did itself: connect to the page on our own debugging port before it has that address, and add the scripts. If they were in time, no second load is needed. Keep the second load for when they weren't.
+- [x] The scripts may only do something on a page that `page.is_stremio` accepts. Test that.
+- [x] One line in the log: after how long the page was found, and whether it had to load again.
+- [x] Twelve starts in the real Stremio, before and after, with the lock of `tests/only_this_pc.py`.
 
 **Not clearly better? Take it out, and say so.** This is the least important one. Don't spend long on it.
 
 ## Docs (rule 13)
 
-- [ ] `docs/architecture.md`: "How long VLC stays open" (the end of a video), "Opening and closing", "Updates", "The console", and what happens after a sleep.
-- [ ] There too, three names that are old: `Player.ask` and `Player.subtitles` are now in `Links`, and `Player.casting` is `links.from_cast`.
-- [ ] `docs/where-to-change.md`: a row for the end of a video.
-- [ ] `CLAUDE.md`: "Current work" points to this file, and the new trap.
-- [ ] `docs/bugs-2.0.0.md`: one line at the top that 2.0.1 was tried, with a link to this file.
-- [ ] `README.txt`: only if something in it is no longer true.
-- [ ] `CHANGELOG.md`, under `## 2.0.2`, in plain words. The build fails without it.
-- [ ] No names, titles or addresses. This repository is public.
+- [x] `docs/architecture.md`: "How long VLC stays open" (the end of a video), "Opening and closing", "Updates", "The console", and what happens after a sleep.
+- [x] There too, three names that are old: `Player.ask` and `Player.subtitles` are now in `Links`, and `Player.casting` is `links.from_cast`.
+- [x] `docs/where-to-change.md`: a row for the end of a video.
+- [x] `CLAUDE.md`: "Current work" points to this file, and the new trap.
+- [x] `docs/bugs-2.0.0.md`: one line at the top that 2.0.1 was tried, with a link to this file.
+- [x] `README.txt`: only if something in it is no longer true.
+- [x] `CHANGELOG.md`, under `## 2.0.2`, in plain words. The build fails without it.
+- [x] No names, titles or addresses. This repository is public.
 
 ## Check, and release
 
@@ -254,10 +255,24 @@ if __name__ == "__main__":
 
 | | 2.0.1 | 2.0.2 |
 |---|---|---|
-| Tests, and how long they take | | |
-| `measure.py`: start, switch, skip | | |
-| Visible second load, of 12 starts | | |
+| Tests, and how long they take | 246 in 107 s | 288 in 88 s, with 32 at a time instead of 16 |
+| `measure.py`: start, switch (next episode), skip | 1.4, 2.3, 0.9 s | 1.4, 2.3, 0.8 s |
+| Second load, of 12 starts in the real Stremio | 12, and in 7 of them something was drawn already | 0 |
+| `real_stremio.py` | | all ok |
+
+## What was added to this plan
+
+A second reading found gaps, and each has a test now:
+
+- The remote connects 20 seconds before the end, because `menu` has to work at once.
+- A video that ran out after all: the app goes to the home screen of the TV and opens VLC again before the next one. That is a second exception to rule 3, next to a VLC that hangs.
+- Leaving the player after a sleep doesn't open VLC.
+- The slow start was one second of waiting in `Follower.run`, which had just begun when Stremio was opened. That, and getting in while the page is still blank, solved fix 5.
 
 ## Not checked on a real Apple TV
+
+- That the home screen helps after a video that ran out.
+- What VLC says after a real sleep, and whether it plays on by itself. The stand-in only knows what was seen before.
+- Whether Windows stays awake on battery too: some laptops ignore that request then.
 
 - That closing the video just before its end really gives the next one a picture. "Watch now" does the same and works, but the owner's test has to prove it.

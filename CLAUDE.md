@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Current work: [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md).** What went wrong with 2.0.0 on the real Apple TV, and how 2.0.1 fixes it. All of it is built. It waits for the owner's own test, which is at the end of that file. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
+**Current work: [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md).** What went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it. All of it is built. It waits for the owner's own test, which is at the end of that file. After that comes [docs/plan-2.1.0.md](docs/plan-2.1.0.md); don't start on it before 2.0.2 is published. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
 
 [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
 
@@ -71,7 +71,7 @@ py -3.12 -m venv .venv
 
 `tests/run.py` runs all tests side by side, in about a minute. While working, give it a part of a name: `tests\run.py test_situation`, or `tests\run.py FromStremio.test_next_episode`. There is no linter.
 
-The automatic tests hardly cover `page.py`, and only try `bridge.js` and `panel.js` outside Stremio. After a change in one of them, also run `tests\real_stremio.py`. It opens the real Stremio on this PC and closes it again, so Stremio has to be closed first.
+The automatic tests only try `page.py` in Edge, and `bridge.js` and `panel.js` outside Stremio. After a change in one of them, also run `tests\real_stremio.py`. It opens the real Stremio on this PC and closes it again, so Stremio has to be closed first.
 
 `tests/measure.py` plays, skips and switches on `tests/fake_vlc.py`, the stand-in for VLC, and shows how long each step takes. The owner starts the app with `app\main.py`; an agent does not (rule 11).
 
@@ -102,6 +102,8 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Sending `openURL` while VLC is still closing its player gives sound without a picture.
 - VLC answers `playing` with nothing at all until its first video. After that it answers `{}` for as long as it is open: paused, loading, and also **without a video, in its own menu**. So `{}` never means that there is a video.
 - VLC says `play` when it starts to open a link, also when the link doesn't work. Only a time that moves means that there is a picture.
+- A video that ran out leaves VLC without a picture for the next one: sound, but a black screen. So close it just before its end (`Player.finish`).
+- After this PC slept, every clock jumped ahead and connections that look fine are dead. Call `Manager.notice_sleep` before concluding anything from how long something took.
 - Pressing `menu` once too often leaves VLC. Press it once, only for a video that was seen, and wait for `ended`.
 - `ended` is the only proof that VLC closed a video. A video that is sent sooner plays without its screen: sound, but no picture. VLC's messages are the same then, so the app can't notice it.
 - In VLC's player, `select` is play and pause. Never press it once VLC has the video.
