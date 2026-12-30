@@ -204,15 +204,15 @@ class ThisPc(OnStage):
                 async def slow():
                     await asyncio.sleep(0.3)
                     await halt()
+                    await asyncio.sleep(0.6)  # the app looks every half second
                 s.patch(s.player, "halt", slow)
-                s.patch(s.follower, "show", lambda at: shown.append(s.follower.player.tv["id"]))
+                s.patch(s.follower, "show", lambda at: shown.append((s.follower.player.tv["id"], s.follower.moving, s.follower.session.stage)))
                 first = asyncio.create_task(s.follower.choose("two"))
                 await asyncio.sleep(0.1)
                 if then:
                     await s.follower.choose(then)
                 await first
-                self.assertEqual((shown, s.follower.target), (plays_on, then or "two"))
-                self.assertEqual(s.follower.moving, bool(plays_on))
+                self.assertEqual((shown, s.follower.target), ([(tv, True, "playing") for tv in plays_on], then or "two"))  # it didn't count as stopped
 
     async def test_picking_this_pc_closes_vlc(self):
         s = await self.set()

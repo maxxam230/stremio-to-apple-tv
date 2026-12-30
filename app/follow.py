@@ -276,7 +276,7 @@ class Follower:
         s, p = self.session, self.player
         state = {"on": self.target_player() is not None, "id": s.id if s else None}
         if s and p:
-            does = p.state()
+            does = "loading" if self.halting else p.state()  # it stops there because it goes to another TV
             if p.vlc.lost:
                 s.at = p.place()
             if s.stage != "choosing" and does in ("playing", "paused"):
