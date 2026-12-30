@@ -7,7 +7,8 @@
   if (!shell) return;
   const rawPost = shell.postMessage.bind(shell), rawAdd = shell.addEventListener.bind(shell), rawRemove = shell.removeEventListener.bind(shell);
   const listeners = new Map();
-  const tv = window.__tv = { on: false, beat: 0, load: null, count: 1e6, volume: null, last: {}, pc: null, pcTime: 0, length: 0, pcLength: 0 };
+  const tv = window.__tv = { on: false, beat: 0, load: null, count: 1e6, volume: null, last: {}, pc: null, pcTime: 0, length: 0, pcLength: 0,
+    heard: {}, began: 0, touched: 0, picked: 0 };  // of the film on the PC itself: what its player said, when it began, and what someone did
   const live = () => tv.on && Date.now() - tv.beat < 8000;
   // The app keeps a video for 10 seconds when only the link drops. So before that, nothing goes on here.
   const gone = () => !tv.on || Date.now() - tv.beat > 15000;
@@ -19,17 +20,19 @@
   const HIDDEN = new Set(['time-pos', 'pause', 'seeking', 'eof-reached', 'duration', 'video-params', 'track-list', 'chapter-list', 'metadata', 'path',
     'paused-for-cache', 'cache-buffering-state', 'demuxer-cache-time', 'aid', 'sid', 'vid', 'volume', 'mute', 'speed']);
 
-  // The same loadfile command, starting somewhere else.
-  const from = (params, at) => {
+  // The same loadfile command, starting somewhere else. The PC player would begin with the audio track that the file
+  // prefers, so it hears which one was chosen. That only holds for this file.
+  const from = (params, at, track) => {
     const more = params.slice(2).filter(p => !/^start=/.test(String(p)));
-    return ['loadfile', params[1], ...(more.length ? more : ['replace', '-1']), 'start=+' + Math.floor(at || 0)];
+    return ['loadfile', params[1], ...(more.length ? more : ['replace', '-1']), 'start=+' + Math.floor(at || 0) + (track ? ',aid=' + track : '')];
   };
+  const number = value => /^\d+$/.test(String(value)) ? Number(value) : null;
   const raw = (method, params) => rawPost(JSON.stringify({ id: 0, type: 6, args: [method, params] }));
 
-  function begin(params) {
+  function begin(params, track = null) {
     const start = params.slice(1).map(p => /^start=\+?([\d.]+)/.exec(String(p))).find(Boolean);
     tv.pc = null;
-    tv.load = { id: ++tv.count, url: params[1], start: start ? Number(start[1]) * 1000 : 0, raw: params, ready: false };
+    tv.load = { id: ++tv.count, url: params[1], start: start ? Number(start[1]) * 1000 : 0, raw: params, ready: false, track };
     tv.last = {};
     raw('mpv-command', ['stop']);
     tell({ type: 'load', id: tv.load.id, url: tv.load.url, start: tv.load.start });
@@ -49,8 +52,10 @@
 
   // Go on playing on the PC, where the TV was.
   function here() {
-    tv.pc = from(tv.load.raw, tv.last['time-pos']);
+    const track = number(tv.last.aid ?? tv.load.track);
+    tv.pc = from(tv.load.raw, tv.last['time-pos'], track);
     tv.pcTime = tv.last['time-pos'] || 0;
+    tv.heard = { aid: track };
     tv.load = null;
     raw('mpv-command', tv.pc);
     raw('mpv-set-prop', ['pause', false]);
@@ -67,7 +72,7 @@
     if (method === 'mpv-command') {
       if (name === 'loadfile' || name === 'stop') tv.length = tv.pcLength = 0;
       if (name === 'loadfile' && live()) { begin(params); return true; }
-      if (name === 'loadfile') { tv.load = null; tv.pc = params; tv.pcTime = 0; }
+      if (name === 'loadfile') { tv.load = null; tv.pc = params; tv.pcTime = 0; tv.heard = {}; tv.began = Date.now(); }
       if (name === 'stop') tv.pc = null;
       if (name === 'stop' && tv.load) {
         tell({ type: 'stop', id: tv.load.id });
@@ -76,7 +81,12 @@
       }
       return false;
     }
-    if (method !== 'mpv-set-prop' || !tv.load) return false;
+    if (method !== 'mpv-set-prop') return false;
+    if (!tv.load) {
+      // Stremio also says some of this by itself, right after a film begins and when a phone picked something.
+      if (tv.pc && ['pause', 'time-pos', 'aid'].includes(name) && Date.now() - tv.began > 1500 && Date.now() - tv.picked > 500) tv.touched++;
+      return false;
+    }
     if (!live()) {
       // The app was closed while the TV played. Pressing play goes on here, on the PC.
       if (name === 'pause' && !value && gone()) { here(); return false; }
@@ -114,6 +124,7 @@
       if (Array.isArray(args) && args[0] === 'mpv-prop-change' && args[1]) {
         if (args[1].name === 'volume' && !tv.load) tv.volume = args[1].data;
         if (args[1].name === 'time-pos' && tv.pc && args[1].data) tv.pcTime = args[1].data;
+        if (tv.pc && !tv.load) tv.heard[args[1].name] = args[1].data;
         if (tv.load && HIDDEN.has(args[1].name)) return;
         if (args[1].name === 'duration') {
           if (tv.length) return cb({ data: JSON.stringify({ ...JSON.parse(event.data), args: [args[0], { ...args[1], data: tv.length }] }) });
@@ -172,7 +183,10 @@
     if (!s.on || !tv.load || s.id !== tv.load.id) return;
     if (s.tracks && !tv.load.tracks) {
       tv.load.tracks = true;
-      prop('aid', s.tracks.length ? s.tracks[0].id : null);
+      // The track that played on the PC goes along to the TV.
+      const same = s.tracks.find(t => t.id === tv.load.track) || s.tracks[0];
+      prop('aid', same ? same.id : null);
+      if (same && same !== s.tracks[0]) tell({ type: 'audio', track: same.id });
       prop('track-list', s.tracks);
     }
     const change = (name, data) => { if (tv.last[name] !== data) prop(name, data); };
@@ -191,8 +205,8 @@
   // A TV was picked. Returns whether a video goes there from the PC.
   tv.move = () => {
     tv.state({ on: true, id: null });
-    if (tv.pc) begin(from(tv.pc, tv.pcTime));
-    else if (tv.load) begin(from(tv.load.raw, (tv.last['time-pos'] ?? tv.load.start / 1000)));  // the app lost it
+    if (tv.pc) begin(from(tv.pc, tv.pcTime), number(tv.heard.aid));
+    else if (tv.load) begin(from(tv.load.raw, (tv.last['time-pos'] ?? tv.load.start / 1000)), number(tv.last.aid ?? tv.load.track));  // the app lost it
     return !!tv.load;
   };
 
@@ -254,17 +268,46 @@
     return JSON.stringify(out);
   };
 
+  // The film that Stremio plays on the PC itself, for the phones. Times are in milliseconds.
+  tv.pcSays = () => {
+    if (!tv.pc || tv.load) return null;
+    const h = tv.heard, tracks = (h['track-list'] || []).filter(t => t.type === 'audio');
+    return JSON.stringify({ time: Math.max(0, h['time-pos'] ?? tv.pcTime) * 1000, duration: (tv.length || h.duration || 0) * 1000, paused: !!h.pause,
+      loading: h['time-pos'] == null || !!h['paused-for-cache'], touched: tv.touched, track: number(h.aid),
+      tracks: tracks.map((t, n) => ({ id: t.id, lang: String(t.lang || 'Track ' + (n + 1)), title: String(t.title || '') })) });
+  };
+  // A command from a phone for that film. The PC player tells Stremio itself what changed.
+  tv.pcDo = (what, value) => {
+    if (!tv.pc || tv.load) return;
+    if (what === 'pause') raw('mpv-set-prop', ['pause', !!value]);
+    if (what === 'seek') { raw('mpv-set-prop', ['time-pos', value / 1000]); tv.pcTime = value / 1000; }
+  };
+
+  // Stremio remembers the track that someone picks in its own menu. Without this it goes back to the one before, as soon as
+  // the film moves to another screen.
+  const remember = async id => {
+    const player = window.core && await window.core.getState('player');
+    if (!player) return;
+    const track = (tv.load ? audio() : tv.heard['track-list'] || []).find(t => t.type === 'audio' && t.id === id), lang = String((track || {}).lang || '');
+    const audioTrack = { id: 'EMBEDDED_' + id, ...(/^[a-z]{2,3}$/i.test(lang) ? { language: lang } : {}) };
+    await window.core.dispatch({ action: 'Player', args: { action: 'StreamStateChanged', args: { state: { ...player.streamState, audioTrack } } } }, 'player');
+  };
+
   // Choices made in the app's window go through Stremio, so that both show the same.
   tv.pick = (what, value) => {
     videoState();
-    if (!tv.load || !tv.video) return;
+    if (!tv.load && !tv.pc || !tv.video) return;
+    tv.picked = Date.now();
     const set = (propName, propValue) => tv.video.dispatch({ type: 'setProp', propName, propValue });
     const menu = tv.menu || {}, track = value && (menu.extraSubtitlesTracks || []).find(t => t.id === value);
     if (what === 'subs' && typeof menu.onExtraSubtitlesTrackSelected === 'function' && (!value || track)) menu.onExtraSubtitlesTrackSelected(track || null);
     else if (what === 'subs') { set('selectedSubtitlesTrackId', null); set('selectedExtraSubtitlesTrackId', value); }
     if (what === 'delay' && typeof menu.onExtraSubtitlesDelayChanged === 'function') menu.onExtraSubtitlesDelayChanged(value);
     else if (what === 'delay') set('extraSubtitlesDelay', value);
-    if (what === 'audio') set('selectedAudioTrackId', 'EMBEDDED_' + value);
+    if (what === 'audio') {
+      set('selectedAudioTrackId', 'EMBEDDED_' + value);
+      remember(value).catch(() => {});  // it plays already, only not remembered
+    }
   };
 
   tv.next = async () => {

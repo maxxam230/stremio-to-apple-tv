@@ -276,7 +276,8 @@ class Phones:
         should play itself."""
         own = self.manager.player(id)
         tvs = [{**p.row(), **({"name": "This phone"} if p is own else {})} for p in self.manager.listed(id)]
-        now = full["now"] and dict(full["now"])
+        now = full["now"] or self.manager.follower.this_pc.now()  # a film on this PC is only news for a phone
+        now = now and dict(now)
         if now:
             info = now["info"] = dict(now["info"])
             for kind in ("poster", "background"):

@@ -18,6 +18,7 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | Who wins when two people press something | `controls.py`: `CLASHES`, `IN_CONTROL`. `Player.insist` for the TV remote. | `test_in_charge.py`: `TheLaptopWins`, `Paused` | VLC also pauses by itself. That is not a person. |
 | What every screen does the same | `screen.py` | all that play | `Player` and `PhonePlayer` build on it. Put something there only when it is the same for both. |
 | How a phone plays the video | `phone_player.py` for what it should do, `watch.js` for doing it | `test_phone_video.py`, `test_watch.py` | Never make a second film element: a phone only plays in one that was tapped. |
+| The phone as remote for a film on this PC | `this_pc.py`, and `pcSays` and `pcDo` in `bridge.js` | `test_phone_video.py`: `OnThisPc`, `bridge_test.js`, and by hand `real_stremio.py` | Stremio plays it, so only ask and pass on. |
 | What a phone gets of a film | `converter.py` | `test_phone_video.py`: `Choices`, `Safe` | The phone may never decide what Stremio's server is asked. |
 | Which TV or phone is chosen, and which ones are in the list | `follow.py`: `chosen`, `target`, `choose`. The list: `Manager.listed`. | `test_starting.py`: `ThisPc` | Every start begins on this PC. |
 | Skipping | `Player.skip` and `go`, `Vlc.seek` and `gather` | `test_skipping.py` | Moving before VLC knows the length crashes it. |

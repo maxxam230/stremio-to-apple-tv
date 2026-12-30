@@ -176,6 +176,8 @@ class Manager:
             facts.trouble, facts.detail = player.trouble, player.detail
             facts.changing = player.changing if player.settling() else ""
             player.tell(facts)
+        elif phone and f.this_pc.video:
+            facts.name, facts.kind, facts.state = "the PC", "pc", f.this_pc.state()
         return message(facts, bool(phone))
 
     async def fix(self, what):

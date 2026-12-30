@@ -197,6 +197,20 @@ class Watch(OnStage):
         await self.sees("mode === 'fullscreen'")
         self.assertFalse(await self.js(self.FULL))
 
+    async def test_moving_to_the_pc_keeps_the_page(self):
+        """The film leaves the phone. Its title and buttons stay on the page, and slide to their new place."""
+        s = await self.plays()
+        await self.sees("document.getElementById('title').textContent === 'A film'")
+        await self.js("""window.empty = 0; window.slid = 0; setInterval(() => { if (document.getElementById('playing').hidden) empty++; }, 5);
+          const animate = Element.prototype.animate; Element.prototype.animate = function (...a) { slid++; return animate.apply(this, a); }; 1""")
+        await self.js("[...document.querySelectorAll('#tvs button')].at(-1).click(); 1")
+        self.assertEqual(await self.js("[...document.querySelectorAll('#tvs button')].map(b => b.getAttribute('aria-pressed'))"), ["false", "false", "true"])
+        s.on_pc = {"time": 61_000, "duration": 600_000, "paused": False, "loading": False, "touched": 0, "track": 1, "tracks": []}
+        await self.sees("document.getElementById('live').textContent === 'Playing on the PC'")
+        self.assertEqual(await self.js("[empty, slid > 3, document.getElementById('stop').disabled]"), [0, True, True])
+        s.on_pc = None  # and when it ends there, the page doesn't hold on to it
+        await self.sees("document.getElementById('playing').hidden")
+
     async def test_no_airplay_button(self):
         await self.open()
         self.assertEqual(await self.js("(v => [v.getAttribute('x-webkit-airplay'), v.disableRemotePlayback])(document.querySelector('video'))"), ["deny", True])

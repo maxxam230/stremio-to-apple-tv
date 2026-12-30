@@ -93,8 +93,14 @@
       info = (n && n.info) || {},
       m = s.message;
     drawTvs(s, (id) => {
+      const picked = s.tvs.length ? [...s.tvs.map((t) => t.id), 'pc'].indexOf(id) : -1;
+      [...$('tvs').children].forEach((b, i) => b.setAttribute('aria-pressed', i === picked)); // at once, the PC follows in a moment
       if (id === s.own) watch.unlock(!!n && n.state !== 'stopped'); // now, because the browser only allows this during a tap
-      post('target', { id }).catch((e) => flash(e.message));
+      post('target', { id }).catch((e) => {
+        drawn.tvs = ''; // it wasn't picked after all
+        flash(e.message);
+        if (s) draw();
+      });
     });
     $('tvs').hidden = !s.tvs.length;
     $('playing').hidden = !n;
@@ -130,7 +136,7 @@
       stopped = n.state === 'stopped';
     text('live', flashed || m.title);
     $('busy').hidden = !loading;
-    const title = info.name || 'A video in VLC';
+    const title = info.name || (n.tv === 'pc' ? 'A film on the PC' : 'A video in VLC');
     text('title', title);
     text('episode', [numberOf(info), info.episodeTitle].filter(Boolean).join(': '));
     document.title = title + ' - Stremio to Apple TV';
@@ -144,7 +150,7 @@
     }
     $('toggle').title = m.do === 'play' ? m.button : ''; // the big button does the same as the one of the message
     $('back').disabled = $('fwd').disabled = stopped;
-    $('stop').disabled = stopped;
+    $('stop').disabled = stopped || n.tv === 'pc'; // on the PC, closing the player is up to whoever sits there
     $('problem').hidden = !m.problem;
     text('problemText', m.text);
     text('problemDo', m.button);
@@ -312,13 +318,45 @@
   let version = '',
     again = 0;
   const start = () => connect(heard, failed, watch.page);
+  // When the film moves to another screen, the page gets another shape. Its parts slide to their new place.
+  const PARTS = ['.what', '.bar', '.keys', '.pick', '.next'];
+  function smoothly(change) {
+    const app = document.querySelector('.app'),
+      parts = PARTS.map((name) => document.querySelector(name)),
+      tops = () => parts.map((e) => (e.offsetParent ? e.getBoundingClientRect().top : null)),
+      shape = () => app.className.includes('watching'),
+      before = tops(),
+      was = shape();
+    change();
+    if (was === shape() || app.classList.contains('full') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const after = tops(),
+      how = { duration: 280, easing: 'cubic-bezier(.2, .8, .2, 1)' };
+    parts.forEach((e, i) => {
+      if (before[i] !== null && after[i] !== null) e.animate([{ transform: `translateY(${before[i] - after[i]}px)` }, { transform: 'none' }], how);
+    });
+    (was ? $('art') : $('film')).animate([{ opacity: 0 }, { opacity: 1 }], how);
+  }
+  // Between two screens there is no film for a moment. Keep showing it, or the page would be empty in between.
+  let moved = 0,
+    held = 0;
+  function between(status) {
+    clearTimeout(held);
+    if (!s) return status;
+    if (s.target !== status.target) moved = Date.now();
+    const rest = moved + 2500 - Date.now();
+    if (status.now || !s.now || rest <= 0) return status;
+    held = setTimeout(() => s && heard(status), rest); // the PC only says something when it changes
+    return { ...status, now: { ...s.now, tv: status.target, state: 'loading', time: s.now.state === 'loading' ? s.now.time : place() } };
+  }
   const heard = (status) => {
     if (version && version !== status.version) return location.reload(); // this page belongs to the version before
     version = status.version;
-    s = status;
+    s = between(status);
     got = performance.now();
-    watch.follow(s.task);
-    if (!dragging) draw();
+    smoothly(() => {
+      watch.follow(s.task);
+      if (!dragging) draw();
+    });
   };
   const failed = async () => {
     if (s) {

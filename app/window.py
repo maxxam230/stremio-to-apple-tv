@@ -74,7 +74,7 @@ def value_of(body):
 
 async def command(manager, body, source, who=""):
     """Do what a button on the page asks for. The answer says where the video really is, so that the bar is right."""
-    player = manager.player(body["tv"]) if body.get("tv") else manager.controls.player()
+    player = manager.controls.player(body.get("tv"))
     if player is None:
         raise web.HTTPConflict()
     try:

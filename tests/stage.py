@@ -43,6 +43,8 @@ class Stage:
         self.subs, self.number, self.on_page = None, 0, None
         self.panel, self.placed = None, True  # what our controls in its page show, and whether they can be there
         self.moves = lambda: False  # what Stremio does with its video on the PC when a TV is picked
+        self.on_pc = None  # what Stremio plays on this PC itself, as bridge.js says it
+        self.pc_did = []  # what that player was asked
         self.converted = []  # what Stremio's converter was asked: which film, which piece and the question
         self.refuses, self.refused, self.asked = 99, [], []  # what the servers that are strict have seen
 
@@ -192,6 +194,10 @@ class Stage:
                 said = json.loads(re.sub(r"(?<=[{ ])(\w+):", r'"\1":', code[code.index(".state(") + 7:-1]))
                 self.ended += bool(said.get("ended"))
                 self.said = said
+            elif ".pcSays" in code:
+                return json.dumps(self.on_pc) if self.on_pc else None
+            elif ".pcDo(" in code or ".pick(" in code:
+                self.pc_did.append(json.loads("[" + code[code.index("(") + 1:-1] + "]"))
             elif "tv.load" in code:
                 return json.dumps(self.on_page) if self.on_page else None
             elif ".move(" in code:

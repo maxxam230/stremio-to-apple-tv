@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV, or on a phone. The owner uses it with real hardware and is not a programmer.
 
-**Current work: [docs/plan-2.1.0.md](docs/plan-2.1.0.md).** A Status tab, and watching on a phone. It is built, and waits for the owner's own test, which is at the end of that file. [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md) is what went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it: built, tested by the owner and published. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
+**Current work: [docs/plan-2.1.0.md](docs/plan-2.1.0.md).** A Status tab, and watching on a phone. It is built, and the owner is testing it. **What the owner finds goes in the table there, with where it stands: keep that up to date with every change.** [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md) is what went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it: built, tested by the owner and published. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
 
 [docs/plan-codecs.md](docs/plan-codecs.md) is a plan for the kinds of picture and sound on a phone. It waits for the owner's yes: **don't build it yet.**
 
@@ -121,6 +121,7 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Stremio has rules for every `div`, such as `overflow: hidden`. They also hold for the outer element of our layers and win from `:host`, so its place is written in `style` (`layer` in `panel.js`).
 - A phone only lets a film play by itself in an element that someone tapped before. Never replace the film element in `phone.html`, also not for the next episode.
 - A film element also pauses by itself: for another film, a skip, the end, and when the phone locks. Look a moment later whether it was a person (`watch.js`).
+- Stremio only remembers an audio track that is picked in its own menu, and picks the remembered one again for each new list of tracks. So `tv.pick` also saves it (`remember` in `bridge.js`).
 - An iPhone refuses `webkitEnterFullscreen` while a film loads, too long after a tap, and while it is busy with the last time. It also says `webkitDisplayingFullscreen` for the small window. So ask for `webkitPresentationMode`, and always have the film over the whole page as the other way (`enter` in `watch.js`).
 - Stremio's converter answers with an error for a piece that it gives up after a skip. One error ends the film on a phone, so `Converter.read` asks again.
 - Apple plays no HEVC that is called `hev1`, only `hvc1`. An iPad says that it is a Mac.

@@ -51,6 +51,7 @@ Everything runs in one asyncio loop, started by `main.serve`. The only other thr
 | `bridge.js` | Stands in for the PC player, inside Stremio's page | `begin`, `take`, `tv.state`, `tv.now`, `tv.info`, `tv.pick`, `tv.next` |
 | `screen.py` | What every screen has in common that can play: an Apple TV or a phone | `Screen`: `open`, `attempt`, `play`, `pause`, `skip`, `halt`, `stop`, `finish` |
 | `phone_player.py` | One phone as a player | `PhonePlayer`: `task`, `hear`, `state`, `place`, `failed` |
+| `this_pc.py` | The film that Stremio plays on this PC itself, for the phones as a remote | `ThisPc`: `look`, `now`, `go` |
 | `converter.py` | Asks Stremio's server for a film that a phone can play, and passes the pieces on | `Converter`: `answer`, `read`, `stop` |
 | `connections.py` | How every connection is doing, for the Status tab | `rows` |
 | `player.py` | One Apple TV as a player | `Player`: `open`, `_show`, `prepare`, `close_video`, `finish`, `go_on`, `state` |
@@ -144,6 +145,10 @@ When Stremio's page still has a video but the app doesn't, `Follower.take_up` ta
 - *Full screen.* On Android and an iPad the whole page goes full screen, with the same buttons. An iPhone only allows that for the film itself, with Apple's own buttons, and refuses it at times. Then the film fills the page, with ours (`enter` in `watch.js`).
 - *No AirPlay or cast button* on the film: picking a TV goes through this app and VLC.
 - *Two pages of one phone.* The newest one plays (`PhonePlayer.pages`).
+
+**A film on this PC, on the phone.** Stremio plays that one itself. While a phone has its page open, `ThisPc.look` asks the page every 0.6 seconds what plays (`tv.pcSays` in `bridge.js`), and `Phones.status` shows it like a film on a TV. A command goes through `Controls.do` to `ThisPc`, and through `tv.pcDo` to Stremio's own player. The page counts what someone does there, so that the laptop wins. Our own window doesn't show it.
+
+**The audio track goes along.** To the PC in the command that opens the film (`aid`), and from the PC in what `begin` says to the app. A track that is picked in the window or on a phone is saved in Stremio too (`remember` in `bridge.js`), because Stremio picks the saved one again for each new screen.
 
 **The Status tab.** `connections.rows` puts into words what is known about Stremio, the home network, the internet, each TV and phone, and the video: how fast it goes (`Source.rate`) and how much is loaded ahead. It never opens or searches anything to find out. Only the window on this PC gets it.
 

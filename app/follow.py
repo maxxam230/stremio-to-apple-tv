@@ -12,6 +12,7 @@ from base import is_text, is_yes_or_no
 from links import Video, original
 from media import Refused
 from page import Page
+from this_pc import ThisPc
 from vlc import happens
 
 
@@ -69,6 +70,7 @@ class Follower:
         self.linked_at = 0.0
         self.closing = False
         self.taking = None  # the task that takes a video from Stremio's page
+        self.this_pc = ThisPc(self)  # the film that Stremio plays here itself
         self.poke = asyncio.Event()  # the TV did something, so tell Stremio now
         self.clear()
 
@@ -363,11 +365,17 @@ class Follower:
             self.panel = False
             log("the controls have no place in its page, so use the window of the app")
 
+    @staticmethod
+    def about(info):
+        """The title and the pictures, from everything that Stremio's page said."""
+        return {k: v for k, v in info.items() if k not in ("subs", "id", "page", "chosen", "tracks", "settled")}
+
     async def info_loop(self):
         """Keep up with the title and the chosen subtitles."""
         last = None
         while True:
             await asyncio.sleep(0.2 if self.session and self.session.stage == "choosing" else 0.6)
+            await self.this_pc.look()
             if not self.session:  # looking through Stremio's page takes it time, so only do that during a video
                 last = None
                 continue
@@ -377,7 +385,7 @@ class Follower:
             if not s or info.get("id") != s.id:
                 last = None
                 continue
-            self.info = {k: v for k, v in info.items() if k not in ("subs", "id", "page", "chosen", "tracks", "settled")}
+            self.info = self.about(info)
             self.latest = info
             if not info.get("chosen"):
                 continue
@@ -518,15 +526,20 @@ class Follower:
             pass  # the player finds out too, and says so
 
     def choices(self):
-        """The subtitles and audio tracks that can be picked in the window."""
-        s = self.session
-        tracks = s.tracks or [] if s else []
-        return {"subs": self.latest.get("tracks") or [], "sub": (self.latest.get("subs") or {}).get("id"), "delay": self.subs[1] if self.subs[0] else 0,
-                "audio": [{"id": t["id"], "lang": t["lang"], "title": t["title"]} for t in tracks],
-                "track": next((t["id"] for t in tracks if s.audio == f"0:{t['index']}"), 1)}
+        """The subtitles and audio tracks that can be picked in the window and on a phone, also for a film on this PC."""
+        s, here = self.session, self.this_pc.video
+        if s or not here:
+            latest, tracks = self.latest, s.tracks or [] if s else []
+            track, delay = next((t["id"] for t in tracks if s.audio == f"0:{t['index']}"), 1), self.subs[1] if self.subs[0] else 0
+        else:
+            latest, tracks, track = self.this_pc.latest, here["tracks"], here["track"]
+            delay = (latest.get("subs") or {}).get("delay") or 0
+        return {"subs": latest.get("tracks") or [], "sub": (latest.get("subs") or {}).get("id"), "delay": delay,
+                "audio": [{"id": t["id"], "lang": t["lang"], "title": t["title"]} for t in tracks], "track": track}
 
     async def pick(self, what, value):
         """Choose subtitles or audio in Stremio itself, so that Stremio and the window show the same."""
+        self.this_pc.asked = 0.0  # look again right away
         if self.on:
             await self.page.js(f"window.__tv && window.__tv.pick({json.dumps(what)}, {json.dumps(value)})")
 

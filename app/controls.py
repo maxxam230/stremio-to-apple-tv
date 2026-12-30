@@ -33,12 +33,16 @@ class Controls:
         self.manager = manager
         self.laptop = -99.0  # when the laptop last did something that can clash
 
-    def player(self):
-        """The screen that commands are for: the one Stremio plays on, or else one that plays, or the last one that did."""
+    def player(self, id=None):
+        """The screen that commands are for: the one with this id, the one Stremio plays on, or else one that plays, or the last
+        one that did."""
         follower = self.manager.follower
+        here = follower.this_pc if follower.this_pc.video and not follower.session else None
+        if id:
+            return here if id == "pc" else self.manager.player(id)
         if follower.session:
             return follower.player
-        return self.manager.playing() or max(self.manager.screens(), key=lambda p: p.started, default=None)
+        return self.manager.playing() or here or max(self.manager.screens(), key=lambda p: p.started, default=None)
 
     def took_over(self):
         """Someone did something on the laptop."""

@@ -325,6 +325,63 @@ class Safe(OnAPhone):
         self.assertIsNone(phone.screen.task)
 
 
+class OnThisPc(OnAPhone):
+    """Stremio plays on the PC itself, and the phone is the remote for that."""
+
+    FILM = {"time": 60_000, "duration": 600_000, "paused": False, "loading": False, "touched": 0, "track": 2,
+            "tracks": [{"id": 1, "lang": "eng", "title": ""}, {"id": 2, "lang": "fra", "title": ""}]}
+
+    async def watching(self):
+        s, phone = await self.open()
+        s.on_pc = dict(self.FILM)
+        await until(lambda: phone.status.get("now") and phone.status["now"]["info"].get("name"))
+        return s, phone
+
+    async def test_what_the_phone_shows(self):
+        s, phone = await self.watching()
+        now = phone.status["now"]
+        self.assertEqual((now["tv"], now["state"], now["duration"], now["info"]["name"], phone.status["target"]), ("pc", "playing", 600_000, "A film", "pc"))
+        self.assertEqual((now["choices"]["track"], [t["lang"] for t in now["choices"]["audio"]]), (2, ["eng", "fra"]))
+        self.assertEqual(phone.status["message"]["title"], "Playing on the PC")
+        self.assertIsNone(s.manager.status()["now"])  # our own window stays about TVs and phones
+        s.on_pc = None
+        await until(lambda: phone.status["now"] is None)
+
+    async def test_the_buttons(self):
+        s, phone = await self.watching()
+        self.assertEqual(await phone.do("pause", tv="pc"), 200)
+        self.assertEqual(s.pc_did.pop(), ["pause", True])
+        s.on_pc["paused"] = True
+        await until(lambda: phone.status["message"]["title"] == "Paused on the PC")
+        await phone.do("play", tv="pc")
+        await phone.do("seek", tv="pc", to=300_000)
+        await phone.do("audio", tv="pc", value=1)
+        self.assertEqual(s.pc_did, [["pause", False], ["seek", 300_000], ["audio", 1]])
+        await phone.do("skip", tv="pc", by=30_000)
+        self.assertAlmostEqual(s.pc_did[-1][1], 330_000, delta=3000)
+        self.assertEqual((s.vlc.log, phone.films), ([], []))
+
+    async def test_the_laptop_wins(self):
+        s, phone = await self.watching()
+        s.on_pc["touched"] = 1
+        await until(lambda: s.follower.this_pc.touched == 1)
+        self.assertEqual(await phone.do("pause", tv="pc"), 409)
+        self.assertEqual(s.pc_did, [])
+
+    async def test_nothing_strange_from_the_page(self):
+        s, phone = await self.watching()
+        s.on_pc["time"] = "<b>"
+        await until(lambda: phone.status["now"] is None)
+
+    async def test_without_a_phone_nothing_is_asked(self):
+        s = await self.set()
+        s.follower.chosen = "pc"
+        s.link_stremio()
+        s.on_pc = dict(self.FILM)
+        await asyncio.sleep(1)
+        self.assertIsNone(s.follower.this_pc.video)
+
+
 class FirstOfAll(OnStage):
     async def test_a_phone_before_any_tv(self):
         """After a start the app isn't on the network, so a phone can only come after someone asked for that."""

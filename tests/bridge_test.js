@@ -1,8 +1,8 @@
 // Runs app/bridge.js with a stand-in for Stremio's page and its PC player: node tests/bridge_test.js
 const fs = require('fs'), path = require('path'), assert = require('assert');
-const sent = [], heard = {}, listeners = [], lengths = [];
+const sent = [], heard = {}, listeners = [], lengths = [], told = [];
 const webview = { postMessage: text => sent.push(JSON.parse(text).args), addEventListener: (_, cb) => listeners.push(cb), removeEventListener() {} };
-const window = { chrome: { webview }, addEventListener() {}, tvSend() {} };
+const window = { chrome: { webview }, addEventListener() {}, tvSend: text => told.push(JSON.parse(text)) };
 window.top = window;
 new Function('window', 'location', 'document', fs.readFileSync(path.join(__dirname, '..', 'app', 'bridge.js'), 'utf8'))(window, { hash: '#/player' }, { querySelectorAll: () => [] });
 window.chrome.webview.addEventListener('message', e => { const [name, value] = JSON.parse(e.data).args; if (name === 'mpv-prop-change') { heard[value.name] = value.data; if (value.name === 'duration') lengths.push(value.data); } });
@@ -46,6 +46,44 @@ pc(100); pc(110);
 hears('on the PC alone nothing changes', 100, 110);
 assert.ok(tv.move()); says(7000000);
 hears('from the PC to the TV', 110);
+
+// The audio track that was picked goes along to every screen.
+const pcHears = (name, data) => listeners.forEach(cb => cb({ data: JSON.stringify({ args: ['mpv-prop-change', { name, data }] }) }));
+const tracks = [{ id: 1, type: 'audio', lang: 'eng' }, { id: 2, type: 'audio', lang: 'fra' }];
+load();
+tv.state({ on: true, id: tv.load.id, time: 90000, duration: 600000, paused: false, loading: false, tracks });
+assert.strictEqual(heard.aid, 1);
+send('mpv-set-prop', 'aid', '2');
+sent.length = 0;
+tv.state({ on: false, here: true });
+assert.deepStrictEqual(sent[0], ['mpv-command', ['loadfile', 'http://127.0.0.1/film.mkv', 'replace', '-1', 'start=+90,aid=2']], 'to the PC');
+pcHears('aid', 2); told.length = 0;
+assert.ok(tv.move());
+tv.state({ on: true, id: tv.load.id, time: 95000, duration: 600000, paused: false, loading: false, tracks });
+assert.strictEqual(heard.aid, 2);
+assert.deepStrictEqual(told.map(m => m.type + ' ' + (m.track ?? m.start)), ['load 90000', 'audio 2'], 'and back to the TV');
+send('mpv-command', 'loadfile', 'http://127.0.0.1/other.mkv', 'replace', '-1');
+tv.state({ on: true, id: tv.load.id, time: 0, duration: 600000, paused: false, loading: false, tracks });
+assert.strictEqual(heard.aid, 1, 'another film chooses for itself');
+
+// A film on the PC itself, for a phone.
+tv.state({ on: false }); tv.on = false;
+assert.strictEqual(tv.pcSays(), null, 'nothing plays on the PC');
+send('mpv-command', 'loadfile', 'http://127.0.0.1/here.mkv', 'replace', '-1');
+tv.touched = 0;
+send('mpv-set-prop', 'pause', false);
+assert.strictEqual(JSON.parse(tv.pcSays()).loading, true);
+for (const [name, data] of [['duration', 600], ['time-pos', 12.5], ['track-list', [...tracks, { id: 1, type: 'video' }]], ['aid', 2]]) pcHears(name, data);
+assert.deepStrictEqual(JSON.parse(tv.pcSays()), { time: 12500, duration: 600000, paused: false, loading: false, touched: 0, track: 2,
+  tracks: [{ id: 1, lang: 'eng', title: '' }, { id: 2, lang: 'fra', title: '' }] });
+sent.length = 0;
+tv.pcDo('pause', true); tv.pcDo('seek', 42000);
+assert.deepStrictEqual(sent, [['mpv-set-prop', ['pause', true]], ['mpv-set-prop', ['time-pos', 42]]]);
+tv.began = 0;
+send('mpv-set-prop', 'pause', false);
+assert.strictEqual(JSON.parse(tv.pcSays()).touched, 1, 'someone at the PC did that');
+send('mpv-command', 'stop');
+assert.strictEqual(tv.pcSays(), null);
 
 // The app is silent. Only when that lasts, the video goes on here, because otherwise it would play twice.
 const now = Date.now;
