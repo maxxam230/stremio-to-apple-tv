@@ -16,12 +16,18 @@ from page import Page
 EDGE = next((p for place in ("ProgramFiles(x86)", "ProgramFiles") if (p := Path(os.environ.get(place, "-")) / "Microsoft/Edge/Application/msedge.exe").exists()), None)
 # As in Stremio: a rule for every div, a bar with buttons at the end, and layers in the player
 PAGE = """<!DOCTYPE html><style>* { margin: 0 } div { overflow: hidden; position: relative } nav { height: 88px } .nav-bar-layer-x { position: absolute; inset: 0 0 auto }
-.player-container-x { height: 100vh } .overlayHidden-x .nav-bar-layer-x { opacity: 0 } .button-container-x { position: absolute; right: 100px; top: 16px; width: 56px; height: 56px }</style>
+.player-container-x { height: 100vh } .video-layer-x { position: absolute; inset: 0 } .overlayHidden-x .nav-bar-layer-x { opacity: 0 } .button-container-x { position: absolute; right: 100px; top: 16px; width: 56px; height: 56px }</style>
 <div id="app"></div><script>
 window.said = []; window.tvSend = text => said.push(JSON.parse(text)); window.__tv = { beat: Date.now(), on: true }; setInterval(() => { if (!window.silent) __tv.beat = Date.now(); }, 100);
 const go = () => { app.innerHTML = location.hash.startsWith('#/player')
   ? '<div class="player-container-x"><div class="layer-x video-layer-x"></div><nav class="nav-bar-layer-x"><div class="button-container-x"></div></nav></div>' : '<nav><div class="button-container-x"></div></nav>'; };
-addEventListener('hashchange', go); go();</script>"""
+addEventListener('hashchange', go); go();
+// The mouse, as in Stremio: moving in the player shows its bars for 3 seconds, and leaving it hides them at once
+let timer; const bars = away => document.querySelector('.player-container-x')?.classList.toggle('overlayHidden-x', away);
+const inside = e => e && e.closest && e.closest('.player-container-x');
+document.addEventListener('mouseover', e => { if (inside(e.target)) { bars(false); clearTimeout(timer); timer = setTimeout(bars, 3000, true); } });
+document.addEventListener('mousemove', e => { if (inside(e.target)) { bars(false); clearTimeout(timer); timer = setTimeout(bars, 3000, true); } });
+document.addEventListener('mouseout', e => { if (inside(e.target) && !inside(e.relatedTarget)) { clearTimeout(timer); bars(true); } });</script>"""
 MESSAGE = {"title": "Playing on TV", "text": "", "button": "", "do": "", "problem": False}
 DATA = {"tvs": [{"id": "tv", "name": "TV"}], "target": "tv", "message": MESSAGE, "video": None, "again": False, "update": False}
 VIDEO = {"name": "<img src=x onerror=said.push('hacked')>", "season": 1, "episode": 2, "episodeTitle": "<b>Two</b>", "background": "javascript:said.push('hacked')"}
@@ -47,11 +53,14 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         self.session = aiohttp.ClientSession()
         self.addAsyncCleanup(self.session.close)
         known = Path(folder.name) / "DevToolsActivePort"
+        port = ""
         for _ in range(200):
             await asyncio.sleep(0.1)
-            if known.exists() and known.read_text().strip():
+            try:
+                port = known.read_text().split()[0]
                 break
-        port = known.read_text().split()[0]
+            except (OSError, IndexError):
+                continue  # it isn't there yet, or Edge is still writing it
         os.environ["STREMIO_PAGE"] = at
         self.addCleanup(os.environ.pop, "STREMIO_PAGE")
         self.page = Page(self.session)
@@ -117,7 +126,7 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.js(f"!!{self.SCREEN}"))
         await self.show(video=VIDEO)
         # Between the video and the bars of Stremio
-        self.assertEqual(await self.js("[...document.querySelector('.player-container-x').children].map(e => e.id || e.className)"), ["layer-x video-layer-x", "appletv-screen", "nav-bar-layer-x"])
+        self.assertEqual(await self.js("[...document.querySelector('.player-container-x').children].map(e => e.id || e.className)"), ["layer-x video-layer-x", "appletv-screen", "nav-bar-layer-x", "appletv-switch"])
         await self.show()
         self.assertFalse(await self.js(f"!!{self.SCREEN}"))
 
@@ -139,6 +148,28 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         await self.js("window.silent = true; __tv.beat = Date.now() - 9000")
         await asyncio.sleep(0.3)
         self.assertEqual(await self.js(f"[document.getElementById('appletv-switch').style.display, !!{self.SCREEN}]"), ["none", False])
+
+    async def mouse(self, x, y, kind="mouseMoved"):
+        more = {} if kind == "mouseMoved" else {"button": "left", "clickCount": 1}
+        await self.page.ask("Input.dispatchMouseEvent", type=kind, x=x, y=y, **more)
+
+    async def test_it_stays_under_the_mouse(self):
+        await self.go("player/x")
+        await self.show(target="pc")
+        x, y = await self.js(f"(() => {{ const r = {self.SWITCH}.querySelector('.switch').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+        await self.mouse(300, 400)
+        await asyncio.sleep(0.4)
+        shown = set()
+        for n in range(20):
+            await self.mouse(x + n % 4, y)
+            await asyncio.sleep(0.05)
+            shown.add(await self.js("document.getElementById('appletv-switch').style.opacity"))
+        self.assertEqual(shown, {"1"})
+        await self.mouse(x, y, "mousePressed")
+        await self.mouse(x, y, "mouseReleased")
+        self.assertFalse(await self.js(f"{self.SWITCH}.querySelector('.menu').hidden"))
+        await self.go("")
+        self.assertTrue(await self.js("document.getElementById('appletv-switch').parentNode === document.body"))
 
     async def test_a_problem(self):
         problem = {"title": "Can’t reach TV", "text": "Is it on?", "button": "Try again", "do": "retry", "problem": True}

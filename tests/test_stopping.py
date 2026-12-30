@@ -182,17 +182,19 @@ class StaysOpen(OnStage):
         await asyncio.sleep(3)
         self.assertEqual(s.vlc.count("open"), 2)
 
-    async def test_sends_the_video_without_waiting_for_the_tv(self):
+    async def test_waits_until_vlc_is_in_front(self):
         s = await self.set()
         await s.player.vlc.connect()
         slow = s.player.remote.open
 
         async def open(link):
-            await asyncio.sleep(3)
+            await asyncio.sleep(1)
             await slow(link)
         s.player.remote.open = open
         s.player.open(links.Video(s.film()))
-        await s.plays(seconds=2)
+        await s.plays()
+        words = [w for w, _ in s.vlc.log]
+        self.assertLess(words.index("launch"), words.index("openURL"))  # it answers in the background too
 
     def smooth(self, s):
         self.assertEqual([e for e in s.vlc.log if e[0] in ("crash", "no picture", "left VLC") or e[1] == "home"], [])

@@ -5,7 +5,7 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | I want to change… | File and method | Test | Watch out |
 | --- | --- | --- | --- |
 | A message, or the button under it | `situation.py`: `message`. The facts for it come from `Manager.message`. | `test_situation.py` | The first situation that applies wins, so the order counts. A phone only gets the button for `play`. |
-| A button inside Stremio | `panel.js`. What it may send: `SAYS` and `Follower.pressed`. What it shows: `Manager.panel`. | `test_panel.py`, `test_inside_stremio.py`, and by hand `real_stremio.py` | Only add layers of our own. Put their place in `style`, because Stremio's rules for a `div` win from `:host`. |
+| A button inside Stremio | `panel.js`. What it may send: `SAYS` and `Follower.pressed`. What it shows: `Manager.panel`. | `test_panel.py`, `test_inside_stremio.py`, and by hand `real_stremio.py` | Only add layers of our own, and in the player only inside Stremio's player. Put their place in `style`, because Stremio's rules for a `div` win from `:host`. |
 | A button in the window | `window.html`, `window.css`, `window.js`, and `window.py`: `routes`, `manage` when it isn't about the video | `test_app.py` | |
 | A button on the phone | `phone.html`, `phone.css`, `phone.js` | `test_app.py`: `Window`, `Phone` | What a phone may do is in `phone.py`: `CONTROLS`. |
 | When the app goes on the home network | `Manager.use_network`, and `join_network` in `main.py` | `test_home_network.py` | Never before someone wants a TV or a phone. |
@@ -21,8 +21,8 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | Audio tracks | `links.py`: `pick_track`. In the file: `Source.only_audio` in `media.py`. | `test_audio_and_subtitles.py`, `test_app.py` | Never change the length of a file while sending it. |
 | Loading ahead | `media.py`: `Source`, with `AHEAD` and `KEEP` | `test_app.py` | Ask for links with `media.fetch`. |
 | When VLC opens and closes | `Manager.warm_up`, `Manager.leave_tvs`, `Player.prepare`, `Player.leave` | `test_stopping.py`: `StaysOpen` | Rule 3 in `CLAUDE.md`. |
-| Closing one video before the next | `Player.close_video`, `Vlc.clear` | `test_stopping.py`, `test_audio_and_subtitles.py`: `SlowToClose` | Read the traps in `CLAUDE.md` first. |
-| What Stremio hears | `Follower.tell`, and `tv.state` in `bridge.js` | `bridge_test.js`, and by hand `real_stremio.py` | One length per video. |
+| Closing one video before the next | `Player.close_video`, `Vlc.clear` | `test_switching.py`, `test_stopping.py`, `test_audio_and_subtitles.py`: `SlowToClose` | Read the traps in `CLAUDE.md` first. |
+| What Stremio hears | `Follower.tell`, `Follower.length`, and `tv.state` in `bridge.js` | `bridge_test.js`, and by hand `real_stremio.py` | One length per video. |
 | How Stremio is found and opened | `stremio.py` | `real_stremio.py`, by hand | |
 | The connection with Stremio's page | `page.py` | `real_stremio.py`, by hand | The automatic tests don't cover it. |
 | The phone: pairing, and what it may see | `phone.py`: `Phones` | `test_app.py`: `Phone` | A phone never gets a link or the log. |

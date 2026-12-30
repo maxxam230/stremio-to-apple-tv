@@ -239,6 +239,27 @@ class Closing(FromStremio):
         self.assertFalse(s.manager.finished())
 
 
+class Starting(OnStage):
+    async def test_the_page_is_found_quickly(self):
+        for launched, finds, looks in ((True, range(6, 99), range(1, 3)), (False, range(1, 3), range(1, 3))):
+            with self.subTest(launched=launched):
+                s = await self.set()
+                s.follower.launched, done = time.monotonic() if launched else 0.0, []
+
+                async def find(*_):
+                    done.append("find")
+
+                async def look():
+                    done.append("look")
+                s.patch(s.follower.page, "find", find)
+                s.patch(s.follower, "look", look)
+                job = asyncio.create_task(s.follower.run())
+                await asyncio.sleep(1.3)
+                job.cancel()
+                self.assertIn(done.count("find"), finds)
+                self.assertIn(done.count("look"), looks)
+
+
 class OurWindow(OnStage):
     """When it opens by itself, and what a second start does."""
 

@@ -204,7 +204,9 @@ if (window === window.top && window.__tv && !window.__panel) {
     corner.host.style.opacity = away && menu.hidden ? '0' : '1';
     corner.host.style.pointerEvents = away && menu.hidden ? 'none' : '';
     keys.classList.toggle('away', away && !(data && data.message.button));
-    if (document.body && corner.host.parentNode !== document.body) document.body.append(corner.host);
+    // Inside the player: outside it, Stremio thinks that the mouse left and hides its bars, and this switch with them.
+    const home = player || document.body;
+    if (home && corner.host.parentNode !== home) home.append(corner.host);
 
     const shows = player && alive() && data.video;
     if (!shows) screen.host.remove();

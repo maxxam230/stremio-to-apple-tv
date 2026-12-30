@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Current work: [docs/plan-one-program.md](docs/plan-one-program.md).** All of it is built, as 2.0.0. It waits for the owner's own test, which is in that plan, and then for the owner to publish the draft. Bugs from that test come first. The end of each step has a git tag.
+**Current work: [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md).** What went wrong with 2.0.0 on the real Apple TV, and how 2.0.1 fixes it. All of it is built. It waits for the owner's own test, which is at the end of that file. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
 
 [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
 
@@ -36,6 +36,7 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 10. **A release goes out only after the owner's yes.** Also when you could press Publish yourself.
 11. **Never connect to or test on the owner's real Apple TV**, and don't ask the owner to test on it for you. Use the automatic tests and the stand-in for VLC. The owner's PC, Stremio and VLC for Windows may be used. But never start `app\main.py` or the .exe there without the lock of `tests/only_this_pc.py`: even with an empty settings file, the app searches the home network for VLC. What only a real Apple TV can show goes in the plan under "Not checked on a real Apple TV"; never call it confirmed.
 12. Keep replies to the owner short and in plain words: what works now, and what they should do.
+13. Every change also updates the list of features ("Features, and where they are" in `docs/architecture.md`, and the list at the top of `README.md` when a user notices it), `docs/where-to-change.md` when something moved, `README.txt` and `CHANGELOG.md`. A change isn't finished before that.
 
 ## Rules for safety
 
@@ -92,7 +93,7 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Short methods, plain English names, comments that say why. Times are in milliseconds unless the name says otherwise.
 - Write `base.PORT` and `base.CONFIG`, never import those two by name: they change while running.
 - New behaviour comes with a test in `tests/`. Tests must not need a network, an Apple TV or Stremio.
-- Change the docs, `README.txt` and `CHANGELOG.md` together with the behaviour. The changelog is for users: what they notice, no code words.
+- The changelog is for users: what they notice, no code words.
 
 ## Traps that cost time before
 
@@ -104,6 +105,10 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Pressing `menu` once too often leaves VLC. Press it once, only for a video that was seen, and wait for `ended`.
 - `ended` is the only proof that VLC closed a video. A video that is sent sooner plays without its screen: sound, but no picture. VLC's messages are the same then, so the app can't notice it.
 - In VLC's player, `select` is play and pause. Never press it once VLC has the video.
+- VLC keeps its last video after closing it. `play` without a video starts that one again: old sound, no picture. So never send `play` or `pause` to a VLC without a video.
+- A VLC that answers can be in the background, and a video that is sent there has no picture. Only the TV's own answer to opening VLC says that it is in front.
+- Stremio says `pause: false` right after every `loadfile`, in the same breath. That is no person.
+- A layer of ours outside Stremio's player makes Stremio think that the mouse left. Then it hides its bars at once. So in the player, everything of ours hangs inside it.
 - VLC can pause by itself while a video opens. Never take a pause for someone's wish without `Player.heard`.
 - Send Stremio one length per video. When it changes by a second, or is empty for a moment, Stremio takes it for live television and switches its bar off.
 - aiohttp rewrites links (`%28` becomes `(`) and calls itself Python. Servers can refuse that with a 403. Ask for the links of add-ons with `media.fetch`, and make sessions with `media.new_session`.

@@ -1,5 +1,13 @@
 # Changes
 
+## 2.0.1
+
+- Going from one video on the TV to another works again: no sound of the last video, and VLC doesn't close.
+- An episode always has its own length. Before, it could get that of the last video, and then a skip could end it.
+- The TV button in Stremio's player no longer flickers under the mouse, and one click opens its menu.
+- Stremio no longer visibly loads twice when you open it, and the TV button is there sooner.
+- The text under Help says more about what happened, for when something goes wrong.
+
 ## 2.0.0
 
 - Everything starts on "This PC". The TV is only used once you pick it, and then it stays: also for the next episode. Pick "This PC" again, and VLC closes on the TV.

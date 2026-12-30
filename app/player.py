@@ -307,9 +307,7 @@ class Player:
         self.leaving = False
         if self.remote.paired and (again or not (self.vlc.connected and (self.vlc.has_video or time.monotonic() - self.prepared < 10))):
             self.opening = asyncio.create_task(self.open_vlc())
-            # If VLC answers, it is open already. Then the TV only has to bring it to the front, in the meantime.
-            if again or not self.vlc.connected or not await self.vlc.answers(self.remote.host, self.vlc.port):
-                await self.opening
+            await self.opening  # a VLC that answers can be in the background
         following = await self.vlc.connect(self.CONNECT if self.remote.paired else 0)
         if following and self.trouble in ("unreachable", "remote-off"):
             self.say("")
@@ -334,11 +332,12 @@ class Player:
         menu, self.no_picture = not self.no_picture, False
         if self.vlc.phase == "idle" and self.vlc.connected:
             await self.vlc.clear()  # it may still be busy closing one
-            return True
+            return await self.prepare()
         if await self.stop_blind():
             return False
         if self.opening:
             await self.opening  # menu has to reach VLC, not another app
+        self.prepared = -99.0  # someone may press back on the TV too, so the next video looks again whether VLC is in front
         closed = await self.vlc.clear(menu)
         if not self.vlc.connected:
             self.log("VLC quit while closing the video, so it opens again")
@@ -350,7 +349,9 @@ class Player:
                 await asyncio.sleep(1)
             except Unreachable as e:
                 self.log(e)
-        return await self.prepare(not closed or not self.vlc.connected)
+        if closed and self.vlc.connected and not self.vlc.forced:
+            return True  # it closed the way it should, so it is still in front
+        return await self.prepare(True)
 
     async def stop_blind(self):
         """Without Remote Playback, the only way to stop a video is the button of the remote."""
@@ -472,6 +473,8 @@ class Player:
 
     async def order(self, command):
         """Pause or play. Before VLC answers, act as if it already did."""
+        if not self.vlc.has_video:
+            return  # VLC keeps its last video after closing it, and "play" would start that again, without a screen
         if not await self.vlc.send(type=command):
             await self.remote.press(command)
         if command == "pause" and self.vlc.phase in ("playing", "loading"):

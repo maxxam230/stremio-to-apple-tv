@@ -35,12 +35,13 @@ class Page:
         self.ws = None
         self.answers, self.count = {}, 0  # number of a command -> its answer
 
-    async def find(self, port):
-        """The address of Stremio's page behind this debugging port, or None."""
+    async def find(self, port, patience=2):
+        """The address of Stremio's page behind this debugging port, or None. Windows takes 2 seconds to say that nothing
+        listens there, so whoever is in a hurry gives it less patience and asks again."""
         if not port:
             return None
         try:
-            async with self.session.get(f"http://127.0.0.1:{port}/json/list", timeout=aiohttp.ClientTimeout(total=2)) as r:
+            async with self.session.get(f"http://127.0.0.1:{port}/json/list", timeout=aiohttp.ClientTimeout(total=patience)) as r:
                 pages = await r.json(content_type=None)
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
             return None

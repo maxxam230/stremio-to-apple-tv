@@ -48,6 +48,9 @@ class Vlc:
         self.over = asyncio.Event()  # there is no video any more. Stays set until the next one.
         self.before = None  # the time in the last answer while loading. Once it moves, there is a picture.
         self.still = 0.0  # when it last said that it plays while it should close
+        self.had_video = False  # whether this VLC ever had a video. One that did always answers, a new one stays silent.
+        self.back_at = 0.0  # when the connection came back, until it is known whether it is still the same VLC
+        self.forced = False  # whether the last video only closed after "ended". Then the menu button may have left VLC.
         self.reset()
 
     def reset(self):
@@ -78,11 +81,12 @@ class Vlc:
             self.started.set()
         elif phase == "opening":
             self.started.clear()
-            self.ours = True
+            self.ours, self.back_at = True, 0.0  # from now on a new VLC answers too
         elif phase == "closing":
             self.closing_at = time.monotonic()
         if phase != "idle":
             self.over.clear()
+            self.had_video = True
         self.phase = phase
         self.on_change()
 
@@ -150,6 +154,7 @@ class Vlc:
                         base.save_config()
                     asyncio.create_task(self.listen(self.ws))
                     log(f"{self.tv['name']}: connected to VLC")
+                    self.back_at = time.monotonic() if self.had_video else 0.0
             if self.connected:
                 break
             if time.monotonic() >= end:
@@ -205,8 +210,15 @@ class Vlc:
         kind, at = max(((k, t) for k, t in self.sent.items() if k != "playing"), key=lambda x: x[1], default=("", 0))
         return f"({time.monotonic() - at:.1f}s after {kind})" if kind else ""
 
+    def is_same(self, same):
+        """For the log: what it means that the connection came back."""
+        self.back_at, self.had_video = 0.0, same
+        log(f"{self.tv['name']}:", "it is the same VLC as before" if same else "it says nothing, so VLC was closed or crashed in between")
+
     def receive(self, m):
         self.heard = time.monotonic()
+        if self.back_at:
+            self.is_same(True)
         kind, media = m.get("type"), m["media"] if isinstance(m.get("media"), dict) else {}
         duration = media.get("duration")
         if is_number(duration) and duration > 0:
@@ -279,6 +291,8 @@ class Vlc:
                         await asyncio.sleep(1)
                     continue
                 await self.send(type="playing")
+                if self.back_at and time.monotonic() - self.back_at > 3:
+                    self.is_same(False)
                 silent = time.monotonic() - self.heard
                 patience = 15 if self.phase == "loading" or self.asked("seekTo", within=20) else 5  # loading keeps it busy
                 if self.has_video and silent > patience:
@@ -325,7 +339,7 @@ class Vlc:
             return await self._clear(menu and self.remote.paired)
 
     async def _clear(self, menu):
-        closed = True
+        closed, self.forced = True, False
         if self.phase == "opening" and self.connected:  # menu would leave VLC as long as it has no video
             for _ in range(10):
                 if self.phase != "opening":
@@ -344,11 +358,12 @@ class Vlc:
                 closed = await self.until_closed(4)
             if not closed:
                 if not menu or time.monotonic() - self.still < 1:  # it certainly still plays
+                    self.forced = True
                     await self.send(type="ended")
                 closed = await self.until_closed(self.PATIENCE - (4 if menu else 0))
-            if self.why != "quit":
-                took = time.monotonic() - self.closing_at
-                log(f"{self.tv['name']}: VLC {'closed' if closed else 'did not say that it closed'} the last video ({took:.1f}s)")
+            did = "quit while closing" if self.why == "quit" else "closed" if closed else "did not say that it closed"
+            told = ", only after it was told to end" if self.forced and closed else ", also not after it was told to end" if self.forced else ""
+            log(f"{self.tv['name']}: VLC {did} the last video ({time.monotonic() - self.closing_at:.1f}s{told})")
         rest = self.CLOSING - (time.monotonic() - self.closed_at)
         self.reset()  # before the pause, because someone may start something else during it
         if rest > 0:

@@ -176,10 +176,12 @@ class Follower:
 
     async def run(self):
         """Connect to Stremio whenever it is open."""
-        tries = 0
+        tries, looked = 0, 0.0
         while True:
+            # Stremio's page loads again once it is found. The sooner that is, the less of it is seen.
+            starting = self.launched and time.monotonic() - self.launched < 30
             try:
-                page = await self.page.find(self.config.get("stremio_port"))
+                page = await self.page.find(self.config.get("stremio_port"), 0.3 if starting else 2)
                 if page:
                     await self.page.follow(page, self.set_up, self.hear)
                     tries = 0
@@ -188,13 +190,14 @@ class Follower:
             if self.on:
                 self.on, self.dropped, self.hidden = False, time.monotonic(), 0.0
                 log("the link is gone")
-            if not self.closing and (self.session or self.opened or tries % 3 == 0):
+            if not self.closing and (time.monotonic() - looked >= 1 if starting else self.session or self.opened or tries % 3 == 0):
+                looked = time.monotonic()
                 try:
                     await self.look()
                 except Exception as e:  # this has to go on, or Stremio is never linked again
                     log("could not see what it does:", base.describe(e))
             tries += 1
-            await asyncio.sleep(1)
+            await asyncio.sleep(0.1 if starting else 1)
 
     async def look(self):
         """Find out what Stremio does while there is no link."""
@@ -291,9 +294,14 @@ class Follower:
                 s.why = "ended" if ended else "app" if p.vlc.why == "app" else "tv"
                 p.links.forget()
             paused = p.paused or s.stage == "over"
-            state.update(time=round(s.at), duration=round(p.length() or s.length), paused=paused, ended=ended, tracks=s.tracks,
+            state.update(time=round(s.at), duration=round(self.length()), paused=paused, ended=ended, tracks=s.tracks,
                          loading=does == "loading" and s.stage != "choosing" and not paused)
         await self.page.js(f"window.__tv && window.__tv.state({json.dumps(state)})")
+
+    def length(self):
+        """How long Stremio's video is. While Stremio still chooses, the player holds the last video, so that one doesn't count."""
+        s, p = self.session, self.player
+        return (p.length() if p.wanted and p.wanted.link == s.video else 0) or s.length
 
     async def panel_loop(self):
         """Keep our controls in Stremio's page up to date. The video never waits for this."""
@@ -477,7 +485,9 @@ class Follower:
             return
 
     async def pause(self):
-        if self.session.stage != "over":
+        if self.session.stage == "choosing":
+            self.player.wish(True)  # VLC doesn't have this video yet
+        elif self.session.stage != "over":
             await self.player.pause()
 
     async def play(self):
@@ -486,6 +496,8 @@ class Follower:
         if s.stage == "over":
             self.player.wish(False)
             self.show(s.at)  # it was stopped on the TV
+        elif s.stage == "choosing":
+            self.player.wish(False)  # Stremio says this right after every load. VLC would start its last video again.
         else:
             await self.player.play()
 
