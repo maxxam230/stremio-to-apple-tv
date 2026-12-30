@@ -45,6 +45,7 @@ What Stremio's server does, for whoever changes `converter.py`:
 ## What the owner found
 
 - **On an iPhone, the full screen button often did nothing, mostly after the first film.** Not seen by us on a real iPhone, but Safari's own code (`HTMLVideoElement.cpp`) says when it refuses: while a film loads, too long after a tap, and while it is busy with an earlier full screen. It also counts the small window as full screen. The page ignored each refusal. Now the film fills the page at once with our own buttons, and Apple's full screen takes over when the phone allows it. Tested on a stand-in for an iPhone (`test_watch.py`), and waits for the owner.
+- **The film on the phone had an AirPlay button.** That would send it from the PC to the phone to the TV, past VLC. The owner wanted it gone, so it is switched off on the film (`phone.html`). Screen mirroring of the iPhone itself stays possible.
 
 ## Still to do
 

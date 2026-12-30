@@ -22,7 +22,8 @@
         <img id="picture" alt="" hidden>
       </div>
       <div class="film" id="film" hidden>
-        <video id="video" playsinline preload="auto"></video>
+        <!-- No AirPlay or cast button: this app brings the film to the TV itself, and better -->
+        <video id="video" playsinline preload="auto" x-webkit-airplay="deny" disableremoteplayback></video>
         <i class="wait" id="wait" hidden></i>
         <span class="ten" id="ten-back">−10</span><span class="ten on" id="ten-on">+10</span>
         <button class="tap" id="tap" hidden><span></span>Tap to watch here</button>

@@ -197,6 +197,10 @@ class Watch(OnStage):
         await self.sees("mode === 'fullscreen'")
         self.assertFalse(await self.js(self.FULL))
 
+    async def test_no_airplay_button(self):
+        await self.open()
+        self.assertEqual(await self.js("(v => [v.getAttribute('x-webkit-airplay'), v.disableRemotePlayback])(document.querySelector('video'))"), ["deny", True])
+
     async def test_titles_are_text(self):
         s = await self.plays()
         s.follower.info = {"name": "<img src=x onerror=did.push('hacked')>"}

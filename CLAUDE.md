@@ -8,6 +8,8 @@ A Windows app (Python 3.12, an installer or one .exe) that plays whatever is pla
 
 **Current work: [docs/plan-2.1.0.md](docs/plan-2.1.0.md).** A Status tab, and watching on a phone. It is built, and waits for the owner's own test, which is at the end of that file. [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md) is what went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it: built, tested by the owner and published. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
 
+[docs/plan-codecs.md](docs/plan-codecs.md) is a plan for the kinds of picture and sound on a phone. It waits for the owner's yes: **don't build it yet.**
+
 [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
 
 **How the code works:** [docs/architecture.md](docs/architecture.md). **Where to change what:** [docs/where-to-change.md](docs/where-to-change.md).
