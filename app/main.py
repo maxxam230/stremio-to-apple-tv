@@ -39,7 +39,7 @@ async def serve():
     async with media.new_session() as session:
         manager = Manager(session)
         manager.open_window = lambda: show_window() or open_window()
-        opening = asyncio.create_task(manager.follower.begin())  # first, because someone waits for it
+        opening = asyncio.create_task(manager.follower.begin("--updated" in sys.argv))  # first, because someone waits for it
         runner = web.AppRunner(make_app(manager), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", base.PORT).start()

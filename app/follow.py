@@ -146,10 +146,10 @@ class Follower:
             return False  # the page is just loading
 
     # -- the link with Stremio -------------------------------------------------
-    async def begin(self):
+    async def begin(self, updated=False):
         """The app starts, so Stremio opens. One that is already open only comes to the front when it can be linked.
-        Otherwise it would have to restart, and our window asks that first."""
-        if not await asyncio.to_thread(stremio.running):
+        Otherwise it would have to restart, and our window asks that first. After an update of this app it always restarts."""
+        if updated or not await asyncio.to_thread(stremio.running):
             try:
                 await self.launch()
             except (RuntimeError, OSError) as e:
