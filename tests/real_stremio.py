@@ -10,14 +10,14 @@ import sys
 
 import psutil
 
-import follow
+import stremio
 
 LISTEN = """window.__heard = {}; window.chrome.webview.addEventListener('message', e => {
   const args = JSON.parse(e.data).args; if (args && args[0] === 'mpv-prop-change') window.__heard[args[1].name] = args[1].data; }); true"""
 
 
 async def main():
-    if follow.running():
+    if stremio.running():
         print("Close Stremio first.")
         return False
     s = Stage()
@@ -26,7 +26,7 @@ async def main():
     good = True
 
     async def send(method, *params):
-        await f.js(f"window.chrome.webview.postMessage(JSON.stringify({{id: 0, type: 6, args: {json.dumps([method, list(params)])}}}))")
+        await f.page.js(f"window.chrome.webview.postMessage(JSON.stringify({{id: 0, type: 6, args: {json.dumps([method, list(params)])}}}))")
 
     async def step(what, true, seconds=12):
         nonlocal good
@@ -40,7 +40,7 @@ async def main():
     async def hears(what, name, right):
         nonlocal good
         for _ in range(40):
-            value = await f.js(f"window.__heard[{json.dumps(name)}]")
+            value = await f.page.js(f"window.__heard[{json.dumps(name)}]")
             if value is not None and right(value):
                 return print(f"  ok      {what}")
             await asyncio.sleep(0.1)
@@ -53,7 +53,7 @@ async def main():
         await step("Stremio opens and is linked", lambda: f.on, 40)
         if not f.on:
             return False
-        await f.js(LISTEN)
+        await f.page.js(LISTEN)
         await send("mpv-command", "loadfile", s.film(), "replace", "-1", "start=+60")
         await step("a film goes to VLC, at its place", lambda: s.vlc.playing and 59_000 < s.vlc.now() < 75_000)
         await hears("Stremio hears where it is", "time-pos", lambda t: 59 < t < 80)
@@ -77,12 +77,21 @@ async def main():
         opened = s.vlc.count("open")
         await f.choose("tv")
         await step("picking the TV during a video", lambda: s.vlc.count("open") == opened + 1 and s.vlc.playing)
+        switch, screen = "document.getElementById('appletv-switch')", "document.getElementById('appletv-screen')"
+        good = await f.page.js(f"{switch}.shadowRoot.querySelector('.switch').textContent") == s.player.name and good
+        print("  ok      the switch says which TV" if good else "  FAILED  the switch")
+        for page in ("/discover", "/library", "/addons", "/settings", "/"):
+            await f.page.js(f"location.hash = '#{page}'")
+            await asyncio.sleep(0.7)
+            seen = await f.page.js(f"{switch}.shadowRoot.querySelector('.switch').getBoundingClientRect().width > 30 && !{screen}")
+            good = good and bool(seen)
+            print(f"  {'ok    ' if seen else 'FAILED'}  the switch on {page}")
         await send("mpv-command", "stop")
         await step("stop, and VLC stays open", lambda: s.vlc.url is None and s.vlc.open and s.now["state"] == "stopped")
         print(f"  VLC quit: {s.vlc.count('crash')}, sound without a picture: {s.vlc.count('no picture')}")
     finally:
         await s.stop()
-        ours = follow.running()  # it was closed when this began
+        ours = stremio.running()  # it was closed when this began
         for process in ours:
             process.terminate()
         psutil.wait_procs(ours, timeout=5)

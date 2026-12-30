@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en" class="phone">
+  <head>
+    <meta charset="utf-8">
+    <title>Stremio to Apple TV</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <link rel="icon" href="/phone/icon.png">
+    <link rel="apple-touch-icon" href="/phone/icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Stremio TV">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#110d1b">
+    <meta name="referrer" content="no-referrer">
+    <link rel="stylesheet" href="shared.css">
+    <link rel="stylesheet" href="phone.css">
+  </head>
+  <body>
+    <div class="app">
+      <div class="art" id="art">
+        <div id="scene"></div>
+        <img id="picture" alt="" hidden>
+      </div>
+      <div class="top">
+        <div class="tvs" id="tvs"></div>
+      </div>
+
+      <div class="ready" id="ready">
+        <h1 id="big">Starting…</h1>
+        <p id="more"></p>
+        <button class="b main" id="main" hidden></button>
+      </div>
+
+      <div id="playing" hidden style="display: contents">
+        <div class="what">
+          <p class="live" role="status"><i id="busy" hidden></i><span id="live"></span></p>
+          <h1 id="title"></h1>
+          <p class="ep" id="episode"></p>
+        </div>
+        <div class="bar">
+          <input id="bar" type="range" min="0" max="1" step="1000" value="0" aria-label="Position">
+          <div class="track">
+            <i id="loaded"></i><em id="done"></em><span class="knob" id="knob"></span><span class="tip" id="tip" hidden></span>
+          </div>
+          <div class="times"><span id="time">0:00</span><span id="left"></span></div>
+        </div>
+        <div class="keys">
+          <button class="side" id="stop" aria-label="Stop" title="Stop"></button>
+          <button class="jump" id="back" aria-label="Back 30 seconds" title="Back 30 seconds"></button>
+          <button class="play" id="toggle" aria-label="Pause"></button>
+          <button class="jump" id="fwd" aria-label="Forward 30 seconds" title="Forward 30 seconds"></button>
+          <button class="side" id="skip" aria-label="Next episode" title="Next episode"></button>
+        </div>
+        <div class="problem" id="problem" role="alert" hidden>
+          <span id="problemText"></span><button class="b" id="problemDo" hidden></button>
+        </div>
+        <div class="pick">
+          <button id="subs">
+            <span class="ic"></span>
+            <div><span>Subtitles</span><strong id="subName"></strong></div></button>
+          <button id="audio">
+            <span class="ic"></span>
+            <div><span>Audio</span><strong id="audioName"></strong></div>
+          </button>
+        </div>
+        <button class="next" id="next">
+          <div class="th" id="thumb"></div>
+          <div><span>Next episode</span><strong id="nextName"></strong></div>
+          <div class="go"></div>
+        </button>
+      </div>
+      <div id="shade" class="shade" hidden></div>
+
+      <div class="sheet" id="choose" role="dialog" aria-modal="true" aria-labelledby="chooseTitle" hidden>
+        <div class="hd">
+          <h2 id="chooseTitle"></h2>
+          <button class="gear close" aria-label="Close" style="background: none"></button>
+        </div>
+        <div id="options"></div>
+        <div class="sync" id="sync">
+          <strong>Timing</strong>
+          <div>
+            <button id="earlier" aria-label="Subtitles earlier">−</button>
+            <b id="delay">0.0 s</b>
+            <button id="later" aria-label="Subtitles later">+</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+    <script src="icons.js"></script>
+    <script src="shared.js"></script>
+    <script src="phone.js"></script>
+  </body>
+</html>

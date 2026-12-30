@@ -1,23 +1,51 @@
-# Stremio to Apple TV
+# CLAUDE.md
 
-A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-**Start here:** [docs/architecture.md](docs/architecture.md) says how the code works. [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is for the next version. **It is a proposal: don't build it before the owner says yes.** After that, tick its boxes as you go. [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) and [docs/bugs-1.2.1.md](docs/bugs-1.2.1.md) say what went wrong on a real Apple TV. [docs/plan-1.2.2.md](docs/plan-1.2.2.md) is built, and lists what still has to be seen on a real one.
+## Stremio to Apple TV
+
+A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
+
+**Current work: [docs/plan-one-program.md](docs/plan-one-program.md).** All of it is built, as 2.0.0. It waits for the owner's own test, which is in that plan, and then for the owner to publish the draft. Bugs from that test come first. The end of each step has a git tag.
+
+[docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
+
+**How the code works:** [docs/architecture.md](docs/architecture.md). **Where to change what:** [docs/where-to-change.md](docs/where-to-change.md).
+
+**Older documents:** [docs/plan-1.2.0.md](docs/plan-1.2.0.md) is finished, but keeps what was tried and rejected. [docs/bugs-1.2.0.md](docs/bugs-1.2.0.md) and [docs/bugs-1.2.1.md](docs/bugs-1.2.1.md) say what went wrong on a real Apple TV. [docs/plan-1.2.2.md](docs/plan-1.2.2.md) is built, and lists what still has to be seen on a real one.
+
+## The code in short
+
+One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's page and stands in for its PC player. `panel.js` runs there too, and draws the TV switch and the screen in the player. `Follower` (`follow.py`) turns what Stremio wants into calls on `Player` (`player.py`, one per Apple TV). That opens VLC and presses buttons through `appletv.py`, and talks to VLC's websocket through `vlc.py`. VLC then fetches the video from this PC (`share.py`, `media.py`). `Manager` owns all of these and builds the status that the window and phones draw.
+
+- Every command, wherever it comes from, goes through `Controls.do`. Every message comes from `situation.message`.
+- `Player.state()` is worked out, never set. Only `Vlc.turn` changes `Vlc.phase`.
+- Each new video or stop gets a new `Player.generation`, and work for an older one ends by itself.
 
 ## Rules from the owner
 
 1. **Plan first** before a big change. When something is unclear, ask.
 2. **No duplicate methods.** Before writing one, search for one that does it. Shared behaviour lives in one place: one way to pause, one to skip, one to close a video, one place that decides which message is shown. If two methods look alike, merge them in the same change.
-3. **VLC opens only when the app opens, and closes only when the app closes.** Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
+3. **VLC opens when someone picks a TV. It closes when the app closes, or when someone picks "This PC" again. In between it never closes.** Every start of the app begins on "This PC", and nothing on a TV is touched before someone picks it. Only a person changes which TV is picked. Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
 4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
-5. The app never starts by itself and never runs in the background. Closing its window stops it.
-6. Safe, and only on the home network. Never make anything reachable from outside, and never open the controls to a device that isn't paired.
+5. The app never starts by itself, also not with Windows, and never runs in the background. It opens Stremio. Stremio's own shortcuts open it too, if the owner chose that. Closing Stremio closes everything: the video, VLC and the app. Minimizing, a dropped link and an update of Stremio don't.
+6. Safe, and only on the home network, and only once someone picks a TV, looks for one or connects a phone (`Manager.use_network`). Never make anything reachable from outside, and never open the controls to a device that isn't paired.
 7. Speed matters: starting, switching and 30-second skips.
 8. Audio and subtitles from add-ons must keep working. No "skip intro" button.
 9. The window looks modern and calm. Every message is short and plain, with at most one main button.
 10. **A release goes out only after the owner's yes.** Also when you could press Publish yourself.
 11. **Never connect to or test on the owner's real Apple TV**, and don't ask the owner to test on it for you. Use the automatic tests and the stand-in for VLC. The owner's PC, Stremio and VLC for Windows may be used. But never start `app\main.py` or the .exe there without the lock of `tests/only_this_pc.py`: even with an empty settings file, the app searches the home network for VLC. What only a real Apple TV can show goes in the plan under "Not checked on a real Apple TV"; never call it confirmed.
 12. Keep replies to the owner short and in plain words: what works now, and what they should do.
+
+## Rules for safety
+
+- Every page checks who asks (address, Host, Origin), and only a paired phone comes in from the network. This is in `server.guard`.
+- Stremio's page may only ask for a fixed list of commands with checked values (`SAYS` in `follow.py`). It never gets keys, the log, a pairing code or the address of our window, and never talks to our http server.
+- Titles, names and everything from add-ons are text, never HTML or code: `textContent` in a page, `json.dumps` for what goes into one.
+- The debugging port is random, on this PC only, never switched on for good, and never opened to websites.
+- Installer and updates: only from our own GitHub release, checked, after a yes, without administrator rights. Shortcuts: only Stremio's own, for this user, and always put back.
+- Checks happen when linking, pairing and updating, not on each skip or piece of video.
+- Log errors with `base.describe`, not their whole text.
 
 ## This repository is public
 
@@ -34,11 +62,15 @@ A Windows app (Python 3.12, one .exe) that plays whatever is played in Stremio o
 
 ```
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install --no-deps --only-binary :all: -r requirements.txt
+.venv\Scripts\python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements.txt
 .venv\Scripts\python tests\run.py
 .venv\Scripts\python tests\measure.py
-.venv\Scripts\python build.py
+.venv\Scripts\python build.py                  # needs Inno Setup 6 (ISCC on the path, or its place in the variable ISCC)
 ```
+
+`tests/run.py` runs all tests side by side, in about a minute. While working, give it a part of a name: `tests\run.py test_situation`, or `tests\run.py FromStremio.test_next_episode`. There is no linter.
+
+The automatic tests hardly cover `page.py`, and only try `bridge.js` and `panel.js` outside Stremio. After a change in one of them, also run `tests\real_stremio.py`. It opens the real Stremio on this PC and closes it again, so Stremio has to be closed first.
 
 `tests/measure.py` plays, skips and switches on `tests/fake_vlc.py`, the stand-in for VLC, and shows how long each step takes. The owner starts the app with `app\main.py`; an agent does not (rule 11).
 
@@ -46,16 +78,17 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 
 ## Releases
 
-`app/version.py` holds the version. A push to `main` runs the tests, builds the .exe and starts it. If that version has no release yet, it makes a **draft** with the text from `CHANGELOG.md`. The owner publishes it on the Releases page.
+`app/version.py` holds the version. A push to `main` runs the tests, builds the .exe and starts it. If that version has no release yet, it makes a **draft** with the text from `CHANGELOG.md`. The owner publishes it on the Releases page. A pull request is tested and built too, but makes no release. A push to another branch builds nothing.
 
 - Change `VERSION` only when everything is finished, in the last commit.
 - A published version can't be changed any more (immutable releases). A fix needs a new number.
-- `.exe` name and zip name must stay `Stremio-to-Apple-TV.exe` and `Stremio-to-Apple-TV.zip`: installed versions look for them.
-- Don't upload builds as Actions artifacts, the storage quota is full.
+- The names `Stremio-to-Apple-TV.exe`, `Stremio-to-Apple-TV.zip` and `Stremio-to-Apple-TV-Setup.exe` must stay: older versions look for them. Never give the installer the name of the .exe. The `AppId` in `installer.iss` must stay too.
+- Don't upload builds as Actions artifacts, the storage quota is full. The files go to the job that makes the draft through the cache, with their SHA-256.
+- A new version of a package needs its new checksum in `requirements.txt`. Build steps are fixed to a full commit.
 
 ## Style
 
-- Plain Python, asyncio, no new packages without a good reason: each one ends up in the .exe. `window.html` is one file without a framework.
+- Plain Python, asyncio, no new packages without a good reason: each one ends up in the .exe. The window is plain HTML, CSS and JavaScript, without a framework.
 - Short methods, plain English names, comments that say why. Times are in milliseconds unless the name says otherwise.
 - Write `base.PORT` and `base.CONFIG`, never import those two by name: they change while running.
 - New behaviour comes with a test in `tests/`. Tests must not need a network, an Apple TV or Stremio.
@@ -75,6 +108,7 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Send Stremio one length per video. When it changes by a second, or is empty for a moment, Stremio takes it for live television and switches its bar off.
 - aiohttp rewrites links (`%28` becomes `(`) and calls itself Python. Servers can refuse that with a 403. Ask for the links of add-ons with `media.fetch`, and make sessions with `media.new_session`.
 - Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. A change there can only be checked in the real Stremio, so keep those small and tell the owner that it is unchecked.
+- Stremio has rules for every `div`, such as `overflow: hidden`. They also hold for the outer element of our layers and win from `:host`, so its place is written in `style` (`layer` in `panel.js`).
 - PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.
 
 More of these, with what was tried and rejected, are at the end of [docs/plan-1.2.0.md](docs/plan-1.2.0.md).

@@ -14,6 +14,8 @@ import aiohttp
 from aiohttp import web
 from yarl import URL
 
+import base
+
 BLOCK = 256 * 1024
 AHEAD = 256  # blocks to load in advance: 64 MB
 KEEP = 768  # blocks to remember: 192 MB
@@ -37,7 +39,19 @@ def fetch(session, link, timeout, method="GET", headers=None):
     return session.request(method, exact, headers={"User-Agent": "libmpv", **(headers or {})}, timeout=timeout)
 
 
+async def read_all(r, limit):
+    """What a server sends, or None when that is more than so many bytes."""
+    data = b""
+    async for part in r.content.iter_chunked(65536):
+        data += part
+        if len(data) > limit:
+            return None
+    return data
+
+
 class Source:
+    """One video from the internet. Remembers where it really is, loads ahead, and sends it to the TV."""
+
     RETRY = 1, 3  # seconds before asking again when a server refuses, because that can pass
 
     def __init__(self, session, link, log=lambda *_: None):
@@ -70,6 +84,7 @@ class Source:
         return True
 
     async def open(self):
+        """Ask for the video for the first time, and find out where it really is. Raises Refused when the server keeps saying no."""
         async with self.opening:
             if self.plain is not None:
                 return
@@ -145,7 +160,7 @@ class Source:
             except (aiohttp.ClientError, asyncio.TimeoutError, asyncio.IncompleteReadError, OSError, RuntimeError) as e:
                 failed += 1
                 if failed >= 5:
-                    self.log("the video's server stopped answering:", e or type(e).__name__)
+                    self.log("the video's server stopped answering:", base.describe(e))
                     raise
                 await asyncio.sleep(0.4 * failed)
 
@@ -239,6 +254,7 @@ class Source:
         return min(1, max(self.at, i * BLOCK) / self.size)
 
     def close(self):
+        """Stop loading and give the memory back, except for the beginning."""
         self.refused = False  # next time, ask again
         for job in self.jobs:
             job.cancel()
@@ -272,6 +288,7 @@ class Source:
         return self.audio
 
     async def mp4_audio(self):
+        """The audio tracks in an .mp4."""
         at = 0
         while at + 8 <= self.size:
             head = await self.bytes(at, 16)
@@ -303,6 +320,7 @@ class Source:
         return found
 
     async def mkv_audio(self):
+        """The audio tracks in an .mkv."""
         tracks = await self.find_tracks()
         if not tracks or not tracks[1]:
             return []
@@ -319,6 +337,7 @@ class Source:
         return found
 
     async def find_tracks(self):
+        """Where the list of tracks begins in an .mkv."""
         at = 0
         while at < min(self.size, 16 * 1024 * 1024):
             head = await self.bytes(at, 12)
@@ -358,6 +377,7 @@ def element(data):
 
 
 def elements(data):
+    """The parts of a Matroska file, one after another."""
     at = 0
     while at + 2 <= len(data):
         if not data[at]:

@@ -4,7 +4,7 @@ import asyncio
 import unittest
 
 import base
-import follow
+import stremio
 from situation import Facts, message
 
 READY = dict(tvs=True, name="TV", stremio="on", vlc_open=True)
@@ -81,7 +81,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
         await until(lambda: self.s.message["title"] == title, seconds, lambda: f"it should say {title!r}, but says {self.s.message}")
 
     def stremio_is(self, open):
-        self.s.patch(follow, "running", lambda: ["it"] if open else [])
+        self.s.patch(stremio, "running", lambda: ["it"] if open else [])
 
     async def lose_stremio(self):
         """The connection to Stremio's page is gone."""
@@ -120,7 +120,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
         s.vlc.move(True, 0)
         await self.shows("VLC is playing something else")
         self.assertIsNone(s.manager.status()["now"])
-        await s.manage(s.message["do"])
+        await s.manage("fix", what=s.message["do"])
         await until(lambda: s.vlc.url is None)
         await self.shows("Ready")
 
@@ -149,7 +149,7 @@ class Real(unittest.IsolatedAsyncioTestCase):
         await self.lose_stremio()
         await self.shows("Reconnecting to Stremio…")
         s.jobs.pop().cancel()
-        s.on_page = s.number
+        s.on_page = {"type": "load", "id": s.number, "url": s.film(), "start": 0}
         await s.follower.linked()
         self.assertTrue(s.follower.session)
         await self.shows("Playing on TV")
@@ -169,14 +169,14 @@ class Real(unittest.IsolatedAsyncioTestCase):
         await s.manager.warm_up(s.player)
         await self.shows("Can’t reach TV")
         s.player.remote.reachable = True
-        await s.manage(s.message["do"])
+        await s.manage("fix", what=s.message["do"])
         await self.shows("Ready")
 
     async def test_this_pc(self):
         s = await self.playing()
         await s.follower.choose("pc")
         await self.shows("Stremio plays on this PC")
-        self.assertEqual(base.CONFIG["target"], "pc")
+        self.assertEqual(s.follower.target, "pc")
 
 
 if __name__ == "__main__":

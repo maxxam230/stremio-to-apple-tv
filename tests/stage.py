@@ -4,17 +4,19 @@ import asyncio
 import json
 import re
 import time
+import unittest
 import warnings
 from unittest import mock
 
 from aiohttp import web
 
 import base
-import follow
+import links
 import manager
 import media
 import player
 import server
+import stremio
 from fake_vlc import HERE, FakeRemote, FakeVlc
 from test_app import mkv
 
@@ -39,6 +41,8 @@ class Stage:
         self.said = {}  # what the app last told Stremio's page
         self.ended = 0  # how often it said that the video ended
         self.subs, self.number, self.on_page = None, 0, None
+        self.panel, self.placed = None, True  # what our controls in its page show, and whether they can be there
+        self.moves = lambda: False  # what Stremio does with its video on the PC when a TV is picked
         self.refuses, self.refused, self.asked = 99, [], []  # what the servers that are strict have seen
 
     async def serve(self, app):
@@ -88,13 +92,15 @@ class Stage:
         app.router.add_get("/signed/{film}", signed)
         app.router.add_get("/{film}.mkv", send)
         self.films = f"http://{HERE}:{await self.serve(app)}"
-        self.patch(follow, "SERVER", self.films)
-        self.patch(player, "address_for", lambda _peer: HERE)
+        self.patch(stremio, "SERVER", self.films)
+        self.patch(links, "address_for", lambda _peer: HERE)
         self.patch(player, "Remote", lambda _tv: FakeRemote(self.vlc))
         self.patch(base, "CONFIG", {"tvs": [{"id": "tv", "name": "TV", "identifier": "i", "address": HERE, "port": self.vlc.port}]})
         self.session = media.new_session()
         self.manager = manager.Manager(self.session)
         self.player, self.follower = self.manager.players[0], self.manager.follower
+        self.manager.on_network.set()
+        self.follower.chosen = "tv"  # as if someone picked it. The app itself starts on this PC.
         self.patch(base, "PORT", await self.serve(server.make_app(self.manager)))
 
     async def stop(self):
@@ -102,7 +108,7 @@ class Stage:
             job.cancel()
         self.manager.follower.closing = True
         self.player.generation += 1  # ends what is still being prepared
-        self.player.forget()
+        self.player.links.forget()
         await self.session.close()
         await self.vlc.stop()
         for runner in self.runners:
@@ -155,16 +161,23 @@ class Stage:
     # -- Stremio's page ------------------------------------------------------
     def link_stremio(self):
         async def js(code, wait=False, timeout=10):
-            if ".state(" in code:
+            if "__panel.show(" in code:
+                if isinstance(self.placed, Exception):
+                    raise self.placed
+                self.panel = json.loads(code[code.index(".show(") + 6:code.rindex(") : false")])
+                return self.placed
+            elif ".state(" in code:
                 said = json.loads(re.sub(r"(?<=[{ ])(\w+):", r'"\1":', code[code.index(".state(") + 7:-1]))
                 self.ended += bool(said.get("ended"))
                 self.said = said
-            elif "load.id" in code:
-                return self.on_page
+            elif "tv.load" in code:
+                return json.dumps(self.on_page) if self.on_page else None
+            elif ".move(" in code:
+                return self.moves()
             elif ".info()" in code:
                 return json.dumps({"id": self.number, "chosen": True, "settled": self.subs is None, "subs": self.subs, "name": "A film"})
-        self.follower.js, self.follower.on, self.follower.state = js, True, "on"
-        self.jobs += [asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop())]
+        self.follower.page.js, self.follower.on, self.follower.state = js, True, "on"
+        self.jobs += [asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop()), asyncio.create_task(self.follower.panel_loop())]
 
     async def stremio(self, type, **more):
         await self.follower.hear({"type": type, **more})
@@ -172,3 +185,28 @@ class Stage:
     def play_in_stremio(self, film="one", start=0):
         self.number += 1
         self.jobs.append(asyncio.create_task(self.stremio("load", id=self.number, url=self.film(film), start=start)))
+
+
+class OnStage(unittest.IsolatedAsyncioTestCase):
+    """A test with a stage of its own."""
+
+    async def set(self, **vlc):
+        self.stage = s = Stage(**vlc)
+        await s.start()
+        self.addAsyncCleanup(s.stop)
+        return s
+
+
+class FromStremio(OnStage):
+    """A test in which Stremio plays the video."""
+
+    async def playing(self, start=0, **vlc):
+        s = await self.set(**vlc)
+        s.link_stremio()
+        s.play_in_stremio(start=start)
+        await s.plays(start)
+        await until(lambda: s.said.get("paused") is False and not s.said["loading"])
+        return s
+
+    def smooth(self, s):
+        self.assertEqual([entry for entry in s.vlc.log if entry[0] in ("crash", "no picture", "left VLC")], [])

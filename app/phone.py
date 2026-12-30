@@ -1,4 +1,4 @@
-"""The remote on a phone: the app's own page, for phones on the home network that were paired with a QR code.
+"""The remote on a phone: a page for phones on the home network that were paired with a QR code.
 
 The QR code holds a code that works once, for ten minutes. The phone trades it for its own key, which stays in the
 address of its page, so that a shortcut on the home screen keeps working. This PC only stores a fingerprint of the key.
@@ -18,12 +18,15 @@ from aiohttp import web
 from zeroconf.asyncio import AsyncServiceInfo
 
 import base
+import controls
+import media
+import window
+from window import HEADERS
 
 CODE_LIFE = 600
 MAX_PICTURE = 8 * 1024 * 1024
 KINDS = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android phone"))
 CONTROLS = {"pause", "play", "skip", "seek", "stop", "reload", "next", "subs", "delay", "audio"}
-HEADERS = {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
 
 PAIR_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Stremio remote</title>
 <style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;background:#110d1b;color:#f6f2fb;font:18px/1.4 system-ui,sans-serif}</style></head>
@@ -38,14 +41,18 @@ fetch(location.pathname, { method: 'POST' }).then(r => r.ok ? r.json() : Promise
 
 
 def fingerprint(key):
+    """What is stored of a key, so that the settings file can't open anything."""
     return hashlib.sha256(key.encode()).hexdigest()
 
 
 def short(text):
+    """A name that says nothing about the link behind it."""
     return fingerprint(str(text))[:16]
 
 
 class Phones:
+    """The phones that were paired: letting them in, what they see and what they may do."""
+
     def __init__(self, manager):
         self.manager = manager
         self.codes = {}  # code -> until when it works
@@ -71,12 +78,19 @@ class Phones:
         return port == str(base.PORT) and (name in base.own_addresses() or name.lower() == self.name)
 
     def phone_of(self, key):
+        """The phone that has this key, or None."""
         mark = fingerprint(key)
         return next((p for p in self.paired if secrets.compare_digest(p["key"], mark)), None)
+
+    def may_enter(self, request):
+        """Whether this may come from a phone. With a key in the address, the phone has to be paired."""
+        key = request.match_info.get("key")
+        return self.at_home(request.remote) and self.host_is_right(request.host) and (key is None or self.phone_of(key) is not None)
 
     # -- the PC's own name on the network ----------------------------------------
     @property
     def name(self):
+        """The PC's own name on the network. It is random, so that it says nothing about the PC."""
         config = base.CONFIG
         if not config.get("pc"):
             config["pc"] = secrets.token_hex(3)
@@ -84,20 +98,22 @@ class Phones:
         return f"stremio-{config['pc']}.local"
 
     async def announce(self, zc):
+        """Make that name known on the network."""
         try:
             addresses = [str(n.ip) for n in base.networks()]
             self.service = AsyncServiceInfo("_stremio-remote._tcp.local.", f"{self.name[:-6]}._stremio-remote._tcp.local.", port=base.PORT,
                                             addresses=[socket.inet_aton(a) for a in addresses], server=self.name + ".")
             await zc.async_register_service(self.service)
         except Exception as e:  # then phones use the address
-            base.log("Phones: could not announce this PC's name:", e or type(e).__name__)
+            base.log("Phones: could not announce this PC's name:", base.describe(e))
 
     # -- pairing -------------------------------------------------------------------
     async def invite(self):
         """A QR code for the app's window."""
+        await self.manager.use_network()
         now, code = time.monotonic(), secrets.token_urlsafe(16)
         self.codes = {code: now + CODE_LIFE}  # a new code replaces the one before
-        player = self.manager.follower.target_player()
+        player = self.manager.follower.target_player() or next(iter(self.manager.players), None)  # the network where the TV is
         link = f"http://{base.address_for(player.remote.host if player else '')}:{base.PORT}/phone/pair/{code}"
         out = io.BytesIO()
         segno.make(link, error="m", micro=False).save(out, kind="svg", xmldecl=False, svgns=True, scale=1, border=4, omitsize=True, dark="#110d1b", light="#fff")
@@ -111,6 +127,12 @@ class Phones:
         base.save_config()
 
     # -- pages -----------------------------------------------------------------------
+    def routes(self):
+        return [web.get("/phone/ping", self.ping), web.get("/phone/icon.png", self.icon), web.get("/icon.png", self.icon),
+                web.get("/phone/pair/{code}", self.pair_page), web.post("/phone/pair/{code}", self.pair),
+                *window.pages("/phone/{key}/", "phone"), web.get("/phone/{key}/window", self.tell), web.post("/phone/{key}/controls/do", self.do),
+                web.post("/phone/{key}/target", self.target), web.get("/phone/{key}/picture/{name}", self.show_picture)]
+
     async def ping(self, _request):
         return web.Response(text="ok", headers={"Access-Control-Allow-Origin": "*"})
 
@@ -121,6 +143,7 @@ class Phones:
         return web.Response(text=PAIR_PAGE, content_type="text/html", headers=HEADERS)
 
     async def pair(self, request):
+        """A phone trades the code of the QR code for its own key."""
         if time.monotonic() > self.codes.pop(request.match_info["code"], 0):
             raise web.HTTPForbidden()
         agent = request.headers.get("User-Agent", "")
@@ -134,6 +157,7 @@ class Phones:
         return web.json_response({"key": key, "name": f"http://{self.name}:{base.PORT}"}, headers=HEADERS)
 
     def picture(self, link):
+        """The address on this PC for a picture of an add-on."""
         if not re.match(r"https?://", link or "", re.I):
             return None
         name = short(link)
@@ -149,18 +173,33 @@ class Phones:
             raise web.HTTPNotFound()
         try:
             async with self.manager.session.get(link, timeout=aiohttp.ClientTimeout(total=20)) as r:
-                kind, data = r.headers.get("Content-Type", "").split(";")[0].lower(), b""
+                kind = r.headers.get("Content-Type", "").split(";")[0].lower()
                 if r.status != 200 or kind not in ("image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"):
                     raise web.HTTPNotFound()
-                async for part in r.content.iter_chunked(65536):
-                    data += part
-                    if len(data) > MAX_PICTURE:
-                        raise web.HTTPNotFound()
+                data = await media.read_all(r, MAX_PICTURE)
+                if data is None:
+                    raise web.HTTPNotFound()
         except (aiohttp.ClientError, TimeoutError, OSError):
             raise web.HTTPNotFound()
         return web.Response(body=data, content_type=kind, headers={**HEADERS, "Cache-Control": "private, max-age=86400"})
 
     # -- what a phone sees and does ----------------------------------------------------
+    async def tell(self, request):
+        """Let the phone's page hear what goes on, until the phone is removed."""
+        key = request.match_info["key"]
+        return await window.keep_telling(await window.begin(request), lambda: self.status(self.manager.status()) if self.phone_of(key) else None, 0.2)
+
+    async def do(self, request):
+        return await window.command(self.manager, self.command(await window.asked(request)), "phone", self.phone_of(request.match_info["key"])["name"])
+
+    async def target(self, request):
+        """A phone picks another TV, or the PC."""
+        id = (await window.asked(request)).get("id")
+        if id != "pc" and self.manager.player(id) is None:
+            raise web.HTTPForbidden()
+        await self.manager.follower.choose(id, self.phone_of(request.match_info["key"])["name"])
+        return web.json_response({})
+
     def status(self, full):
         """The same as the app's window, without links, the log, and what only the PC can change."""
         now = full["now"] and dict(full["now"])
@@ -181,6 +220,10 @@ class Phones:
         """What the phone asks for, checked and in the app's own words."""
         if body.get("do") not in CONTROLS:
             raise web.HTTPForbidden()
+        try:
+            controls.check(body["do"], window.value_of(body))
+        except controls.BadValue:
+            raise web.HTTPBadRequest()
         if body["do"] == "subs" and body.get("value"):
             subs = self.manager.follower.choices()["subs"]
             body["value"] = next((t["id"] for t in subs if short(t["id"]) == body["value"]), None)

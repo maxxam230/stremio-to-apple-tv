@@ -1,0 +1,484 @@
+/* The page of a phone */
+:root {
+  color-scheme: dark;
+  --bg: #110d1b;
+  --panel: #1e182c;
+  --raise: #2c2440;
+  --text: #f6f2fb;
+  --dim: #b8adc9;
+  --accent: #b18cff;
+  --ink: #1c0f38;
+  --hot: #ffb27a;
+  --sheet: #251e36;
+  --raise-more: #3b3153;
+  --button: #463a66;
+  --button-more: #564980;
+  --card: #30284a;
+  --field: #171023;
+  --line: #554878;
+  --over: #110d1bb8;
+  --shade: #0b0713a6;
+  --on-text: #191227;
+}
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.art {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 500px;
+  overflow: hidden;
+}
+.art > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#110d1b88 0, #110d1b00 22%, #110d1b00 42%, #110d1bd0 78%, var(--bg) 100%);
+}
+.top {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 16px 0;
+  gap: 12px;
+}
+.what {
+  position: relative;
+  margin-top: auto;
+  padding: 0 24px;
+}
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--hot);
+  margin-bottom: 6px;
+}
+h1 {
+  font-size: 42px;
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  text-wrap: balance;
+}
+.ep {
+  margin-top: 8px;
+  font-size: 17px;
+  color: #ddd4ea;
+}
+.bar {
+  position: relative;
+  padding: 0 24px;
+  margin-top: 44px;
+}
+.track {
+  position: relative;
+  pointer-events: none;
+  height: 8px;
+  border-radius: 4px;
+  background: #ffffff2e;
+}
+.track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: #ffffff38;
+}
+.track em {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.knob {
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px #0008;
+}
+.tip {
+  position: absolute;
+  bottom: 20px;
+  transform: translateX(-50%);
+  background: #fff;
+  color: #191227;
+  font-weight: 700;
+  border-radius: 9px;
+  padding: 4px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: var(--dim);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.keys {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 22px;
+  margin: 12px 0 22px;
+}
+.keys button {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.keys .side {
+  background: var(--raise);
+}
+.keys .play {
+  width: 84px;
+  height: 84px;
+  background: var(--accent);
+  color: var(--ink);
+}
+.keys .play svg {
+  width: 40px;
+  height: 40px;
+  fill: currentColor;
+  stroke: none;
+}
+.keys small {
+  font-size: 14px;
+  font-weight: 700;
+}
+.jump {
+  position: relative;
+}
+.jump svg {
+  width: 44px;
+  height: 44px;
+  stroke-width: 1.5;
+}
+.jump small {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  padding-top: 2px;
+}
+.pick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 16px;
+}
+.pick > * {
+  background: var(--panel);
+  border-radius: 14px;
+  padding: 11px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  height: 62px;
+}
+.pick span {
+  display: block;
+  font-size: 13px;
+  color: var(--dim);
+}
+.pick strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.next {
+  margin: 8px 16px 16px;
+  background: var(--panel);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px;
+  text-align: left;
+}
+.next .th {
+  width: 104px;
+  height: 60px;
+  border-radius: 9px;
+  overflow: hidden;
+  flex: none;
+}
+.next .th svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.next div:nth-child(2) {
+  flex: 1;
+}
+.next span {
+  color: var(--dim);
+  font-size: 14px;
+  display: block;
+}
+.next strong {
+  font-weight: 600;
+}
+.go {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  margin-right: 4px;
+}
+.opt {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 14px;
+  border-radius: 12px;
+  text-align: left;
+}
+.opt[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.opt span {
+  font-size: 14px;
+  color: var(--dim);
+  font-weight: 400;
+}
+.opt[aria-pressed='true'] span {
+  color: #3a2468;
+}
+.sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 0;
+  padding: 14px 14px 0;
+  border-top: 1px solid #ffffff1c;
+}
+.sync div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sync button {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #3a3052;
+  font-size: 22px;
+}
+.sync b {
+  width: 64px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ready {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: center;
+  padding: 0 32px 56px;
+}
+.ready h1 {
+  margin-bottom: 12px;
+}
+.ready p {
+  color: #ddd4ea;
+  font-size: 18px;
+  max-width: 22em;
+}
+.app {
+  min-height: 700px;
+}
+.keys,
+.pick,
+.next {
+  position: relative;
+}
+.art {
+  pointer-events: none;
+}
+.art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+}
+.pick {
+  margin-bottom: 16px;
+}
+.pick:has(+ .next:not([hidden])) {
+  margin-bottom: 8px;
+}
+.next {
+  margin-top: 0;
+}
+.pick > button:hover:not(:disabled),
+.next:hover {
+  background: #282039;
+}
+.play:hover {
+  background: #c3a6ff !important;
+}
+h1 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding-bottom: 0.16em;
+}
+.ep {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.live i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: beat 0.8s infinite alternate;
+}
+@keyframes beat {
+  to {
+    opacity: 0.25;
+  }
+}
+#bar {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  inset: -14px 24px auto;
+  width: calc(100% - 48px);
+  height: 36px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+#bar:disabled {
+  cursor: default;
+}
+#bar:focus-visible + .track {
+  outline: 3px solid #fff;
+  outline-offset: 6px;
+}
+.keys button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.problem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+  margin: 0 16px 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #4a2032;
+  font-size: 15px;
+}
+.next {
+  width: calc(100% - 32px);
+}
+.next .th img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.opt:hover:not([aria-pressed='true']) {
+  background: #30284a;
+}
+.ready .b {
+  margin-top: 26px;
+  font-size: 18px;
+  padding: 14px 26px;
+}
+.phone {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.phone .app {
+  min-height: max(100dvh, 560px);
+  max-width: 560px;
+  margin: auto;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+@media (max-height: 720px) {
+  .phone .art {
+    height: 380px;
+  }
+  .phone h1 {
+    font-size: 32px;
+  }
+  .phone .bar {
+    margin-top: 30px;
+  }
+  .phone .keys {
+    margin: 4px 0 14px;
+  }
+  .phone .keys .play {
+    width: 72px;
+    height: 72px;
+  }
+}
+.phone .art::after {
+  background: linear-gradient(#110d1b88 0, #110d1b22 18%, #110d1ba0 50%, #110d1be8 78%, var(--bg) 100%);
+}
+.keys button {
+  flex: none;
+}
+@media (max-width: 400px) {
+  .keys {
+    gap: 14px;
+  }
+  .pick {
+    padding: 0 12px;
+  }
+  .pick .ic {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .keys {
+    gap: 8px;
+  }
+  .keys button {
+    width: 52px;
+    height: 52px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live i {
+    animation: none;
+  }
+}

@@ -1,0 +1,158 @@
+"""Runs panel.js in a hidden Edge, in a page that is built like Stremio's. Without Edge these are skipped."""
+import only_this_pc  # noqa: F401  first: it locks the network and the settings file
+import asyncio
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import aiohttp
+from aiohttp import web
+
+from page import Page
+
+EDGE = next((p for place in ("ProgramFiles(x86)", "ProgramFiles") if (p := Path(os.environ.get(place, "-")) / "Microsoft/Edge/Application/msedge.exe").exists()), None)
+# As in Stremio: a rule for every div, a bar with buttons at the end, and layers in the player
+PAGE = """<!DOCTYPE html><style>* { margin: 0 } div { overflow: hidden; position: relative } nav { height: 88px } .nav-bar-layer-x { position: absolute; inset: 0 0 auto }
+.player-container-x { height: 100vh } .overlayHidden-x .nav-bar-layer-x { opacity: 0 } .button-container-x { position: absolute; right: 100px; top: 16px; width: 56px; height: 56px }</style>
+<div id="app"></div><script>
+window.said = []; window.tvSend = text => said.push(JSON.parse(text)); window.__tv = { beat: Date.now(), on: true }; setInterval(() => { if (!window.silent) __tv.beat = Date.now(); }, 100);
+const go = () => { app.innerHTML = location.hash.startsWith('#/player')
+  ? '<div class="player-container-x"><div class="layer-x video-layer-x"></div><nav class="nav-bar-layer-x"><div class="button-container-x"></div></nav></div>' : '<nav><div class="button-container-x"></div></nav>'; };
+addEventListener('hashchange', go); go();</script>"""
+MESSAGE = {"title": "Playing on TV", "text": "", "button": "", "do": "", "problem": False}
+DATA = {"tvs": [{"id": "tv", "name": "TV"}], "target": "tv", "message": MESSAGE, "video": None, "again": False, "update": False}
+VIDEO = {"name": "<img src=x onerror=said.push('hacked')>", "season": 1, "episode": 2, "episodeTitle": "<b>Two</b>", "background": "javascript:said.push('hacked')"}
+
+
+@unittest.skipUnless(EDGE, "needs Edge")
+class Panel(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        app = web.Application()
+        app.router.add_get("/", self.page_text)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        at = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}/"
+        edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={folder.name}", "--no-first-run", "--disable-background-networking",
+                                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--window-size=1200,800", at], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(edge.wait, 10)
+        self.addCleanup(edge.terminate)
+        self.session = aiohttp.ClientSession()
+        self.addAsyncCleanup(self.session.close)
+        known = Path(folder.name) / "DevToolsActivePort"
+        for _ in range(200):
+            await asyncio.sleep(0.1)
+            if known.exists() and known.read_text().strip():
+                break
+        port = known.read_text().split()[0]
+        os.environ["STREMIO_PAGE"] = at
+        self.addCleanup(os.environ.pop, "STREMIO_PAGE")
+        self.page = Page(self.session)
+        for _ in range(100):
+            found = await self.page.find(port)
+            if found:
+                break
+            await asyncio.sleep(0.1)
+        ready = asyncio.Event()
+
+        async def begin():
+            ready.set()
+
+        async def hear(_):
+            pass
+        job = asyncio.create_task(self.page.follow(found, begin, hear))
+        self.addCleanup(job.cancel)
+        await ready.wait()
+        app_folder = Path(__file__).parent.parent / "app"
+        for _ in range(100):
+            try:
+                if await self.js("!!window.__tv && document.readyState === 'complete'"):
+                    break
+            except RuntimeError:
+                pass  # it is just going to the page
+            await asyncio.sleep(0.05)
+        icons, panel = ((app_folder / name).read_text("utf-8") for name in ("icons.js", "panel.js"))
+        await self.js(f"(() => {{ {icons}\n{panel} }})()")
+
+    async def page_text(self, _request):
+        return web.Response(text=PAGE, content_type="text/html")
+
+    async def js(self, code):
+        return await self.page.js(code, wait=True)
+
+    async def show(self, **more):
+        return await self.js(f"window.__panel.show({json.dumps({**DATA, **more})})")
+
+    async def go(self, where):
+        await self.js(f"location.hash = '#/{where}'")
+        await asyncio.sleep(0.4)
+
+    SWITCH = "document.getElementById('appletv-switch').shadowRoot"
+    SCREEN = "document.getElementById('appletv-screen')"
+
+    async def test_the_switch_is_on_every_page(self):
+        self.assertTrue(await self.show())
+        for where in ("", "detail/x", "player/x", "settings", ""):
+            await self.go(where)
+            place = await self.js(f"(() => {{ const r = {self.SWITCH}.querySelector('.switch').getBoundingClientRect(); return [r.right, r.top + r.height / 2, r.width > 40]; }})()")
+            self.assertEqual(place, [await self.js("document.querySelector('.button-container-x').getBoundingClientRect().left") - 8, 44, True], where)
+
+    async def test_the_menu_is_really_visible(self):
+        await self.show()
+        await self.js(f"{self.SWITCH}.querySelector('.switch').click()")
+        self.assertTrue(await self.js(f"(() => {{ const root = {self.SWITCH}, r = root.querySelector('.menu').getBoundingClientRect(); return root.querySelector('.menu').contains(root.elementFromPoint(r.x + 40, r.bottom - 20)); }})()"))
+        await self.js(f"[...{self.SWITCH}.querySelectorAll('.menu button')].find(b => b.textContent === 'This PC').click()")
+        self.assertEqual(await self.js("said"), [{"type": "choose", "tv": "pc"}])
+
+    async def test_the_screen_only_with_a_video_on_a_tv(self):
+        await self.show()
+        await self.go("player/x")
+        self.assertFalse(await self.js(f"!!{self.SCREEN}"))
+        await self.show(video=VIDEO)
+        # Between the video and the bars of Stremio
+        self.assertEqual(await self.js("[...document.querySelector('.player-container-x').children].map(e => e.id || e.className)"), ["layer-x video-layer-x", "appletv-screen", "nav-bar-layer-x"])
+        await self.show()
+        self.assertFalse(await self.js(f"!!{self.SCREEN}"))
+
+    async def test_titles_are_text(self):
+        await self.go("player/x")
+        await self.show(video=VIDEO, tvs=[{"id": "tv", "name": VIDEO["name"]}], message={**MESSAGE, "title": VIDEO["name"]})
+        await asyncio.sleep(0.3)
+        self.assertEqual(await self.js(f"{self.SCREEN}.shadowRoot.querySelector('h1').textContent"), VIDEO["name"])
+        self.assertEqual(await self.js(f"{self.SCREEN}.shadowRoot.querySelector('.episode').textContent"), "Season 1, episode 2: <b>Two</b>")
+        self.assertEqual(await self.js(f"{self.SCREEN}.shadowRoot.querySelectorAll('h1 *, .live *, .episode *').length + {self.SWITCH}.querySelectorAll('b *').length"), 0)
+        self.assertEqual(await self.js("said"), [])
+
+    async def test_it_hides_with_the_bars_and_when_the_app_is_gone(self):
+        await self.go("player/x")
+        await self.show(video=VIDEO)
+        await self.js("document.querySelector('.player-container-x').classList.add('overlayHidden-x')")
+        await asyncio.sleep(0.3)
+        self.assertEqual(await self.js("document.getElementById('appletv-switch').style.opacity"), "0")
+        await self.js("window.silent = true; __tv.beat = Date.now() - 9000")
+        await asyncio.sleep(0.3)
+        self.assertEqual(await self.js(f"[document.getElementById('appletv-switch').style.display, !!{self.SCREEN}]"), ["none", False])
+
+    async def test_a_problem(self):
+        problem = {"title": "Can’t reach TV", "text": "Is it on?", "button": "Try again", "do": "retry", "problem": True}
+        await self.show(message=problem)
+        self.assertFalse(await self.js(f"{self.SWITCH}.querySelector('.dot').hidden"))
+        await self.go("player/x")
+        await self.show(message=problem, video=VIDEO)
+        await self.js(f"{self.SCREEN}.shadowRoot.querySelector('.keys button').click()")
+        self.assertEqual(await self.js("said"), [{"type": "fix", "do": "retry"}])
+
+    async def test_something_wrong_never_throws(self):
+        self.assertFalse(await self.js("window.__panel.show({tvs: null})"))
+        self.assertTrue(await self.show())
+
+
+if __name__ == "__main__":
+    unittest.main()

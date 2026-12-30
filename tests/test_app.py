@@ -265,8 +265,8 @@ class Media(unittest.IsolatedAsyncioTestCase):
         text = "\n".join(f"{i}\n00:{i // 60:02}:{i % 60:02},000 --> 00:{i // 60:02}:{i % 60:02},900\nLine {i}\n" for i in range(1, 3000))
         self.files["/s.srt"] = text.encode()
         tv = player.Player(self.session, {"id": "x", "name": "TV", "identifier": "i", "address": "127.0.0.1"})
-        await tv.subtitles(self.address + "/s.srt", 0)
-        self.assertEqual(list(tv.shared.values())[-1], text.encode())
+        await tv.links.subtitles(self.address + "/s.srt", 0)
+        self.assertEqual(list(tv.links.shared.values())[-1], text.encode())
 
     async def test_audio_tracks(self):
         for defaults, other in (((None, None), False), ((0, 1), True), ((1, 0), False), ((0, 0), False), ((0, None), True), ((1,), False)):
@@ -302,7 +302,9 @@ class Media(unittest.IsolatedAsyncioTestCase):
         source.close()
 
 
-class Phone(unittest.IsolatedAsyncioTestCase):
+class AtHome(unittest.IsolatedAsyncioTestCase):
+    """The app's own pages, with an empty settings file."""
+
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -335,6 +337,8 @@ class Phone(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         return code, json.loads(text)["key"]
 
+
+class Phone(AtHome):
     async def test_pairing(self):
         code, key = await self.pair()
         self.assertEqual((await self.ask(f"/phone/{key}/"))[0], 200)
@@ -356,6 +360,14 @@ class Phone(unittest.IsolatedAsyncioTestCase):
         code = (await self.manager.phones.invite())["link"].rsplit("/", 1)[1]
         self.manager.phones.codes[code] = 0
         self.assertEqual((await self.ask(f"/phone/pair/{code}", {}))[0], 403)
+
+    async def test_the_files_of_the_page(self):
+        _, key = await self.pair()
+        for at, page in (("/", "window"), (f"/phone/{key}/", "phone")):
+            for name, kind in (("shared.css", "text/css"), (page + ".css", "text/css"), ("shared.js", "text/javascript"), (page + ".js", "text/javascript"), ("icons.js", "text/javascript")):
+                async with self.session.get(self.home + at + name) as r:
+                    self.assertEqual((r.status, r.content_type, r.headers["Cache-Control"]), (200, kind, "no-store"))
+        self.assertEqual((await self.ask("/phone/unknown/phone.js"))[0], 403)
 
     async def test_only_what_a_phone_may_do(self):
         _, key = await self.pair()
@@ -421,10 +433,10 @@ class Config(unittest.TestCase):
 
 
 class Window(unittest.TestCase):
-    page = (Path(__file__).parent.parent / "app" / "window.html").read_text("utf-8")
+    page = "".join((Path(__file__).parent.parent / "app" / name).read_text("utf-8") for name in ("phone.html", "phone.css", "phone.js", "shared.css", "shared.js"))
 
     def test_the_line_lets_the_mouse_through_to_the_slider(self):
-        self.assertRegex(self.page, r"\.track\{[^}]*pointer-events:none")
+        self.assertRegex(self.page, r"\.track \{[^}]*pointer-events: none")
 
     def test_no_volume(self):
         self.assertNotRegex(self.page, r"(?i)volume|id=\"(up|down)\"|\.vol\b|ArrowUp")
@@ -438,11 +450,14 @@ class Port(unittest.TestCase):
             other.listen()
             other.settimeout(0.1)
             with mock.patch.object(base, "PORT", other.getsockname()[1]), mock.patch.object(main, "is_this_app", lambda port: False):
-                port, already_open = main.choose_port()
+                port, says = main.choose_port()
                 self.assertNotEqual(port, base.PORT)
-                self.assertFalse(already_open)
+                self.assertIsNone(says)
             with mock.patch.object(base, "PORT", other.getsockname()[1]), mock.patch.object(main, "is_this_app", lambda port: port == base.PORT):
-                self.assertEqual(main.choose_port(), (base.PORT, True))
+                with mock.patch.object(main, "tell", lambda *_: {"show": "stremio"}):
+                    self.assertEqual(main.choose_port(), (base.PORT, {"show": "stremio"}))
+                with mock.patch.object(main, "tell", lambda *_: {}):  # an older version
+                    self.assertEqual(main.choose_port(), (base.PORT, {}))
 
 
 if __name__ == "__main__":

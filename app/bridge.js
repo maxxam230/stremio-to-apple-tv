@@ -9,6 +9,8 @@
   const listeners = new Map();
   const tv = window.__tv = { on: false, beat: 0, load: null, count: 1e6, volume: null, last: {}, pc: null, pcTime: 0, length: 0, pcLength: 0 };
   const live = () => tv.on && Date.now() - tv.beat < 8000;
+  // The app keeps a video for 10 seconds when only the link drops. So before that, nothing goes on here.
+  const gone = () => !tv.on || Date.now() - tv.beat > 15000;
   const tell = message => { try { window.tvSend(JSON.stringify(message)); } catch { /* the app is closed */ } };
   const hear = text => { for (const cb of [...listeners.keys()]) try { cb({ data: text }); } catch { /* its own problem */ } };
   const emit = (name, data) => hear(JSON.stringify({ id: 1, object: 'transport', type: 1, args: [name, data] }));
@@ -77,7 +79,7 @@
     if (method !== 'mpv-set-prop' || !tv.load) return false;
     if (!live()) {
       // The app was closed while the TV played. Pressing play goes on here, on the PC.
-      if (name === 'pause' && !value) { here(); return false; }
+      if (name === 'pause' && !value && gone()) { here(); return false; }
       return HIDDEN.has(name);
     }
     if (name === 'pause') { tell({ type: 'pause', value: !!value }); prop('pause', !!value); return true; }
@@ -126,6 +128,16 @@
   }
   const remove = (type, cb, options) => { rawRemove(type, listeners.get(cb) || cb, options); listeners.delete(cb); };
 
+  // Closing Stremio's window can also hide it next to the clock. Minimizing doesn't say this.
+  let open = true;
+  rawAdd('message', event => {
+    let args = null;
+    try { args = JSON.parse(event.data).args; } catch { /* not ours */ }
+    if (!Array.isArray(args) || args[0] !== 'win-visibility-changed' || !args[1] || !!args[1].visible === open) return;
+    open = !!args[1].visible;
+    tell({ type: 'window', open });
+  });
+
   // Take the place of the connection to the PC player, in whichever way this browser version allows.
   const own = { postMessage: post, addEventListener: add, removeEventListener: remove };
   const ways = [
@@ -157,7 +169,6 @@
       // This PC was chosen, or the app closes: then Stremio waits until you press play.
       if (s.here) here(); else if (was) { prop('paused-for-cache', false); prop('pause', true); }
     }
-    if (s.move && tv.pc) begin(from(tv.pc, tv.pcTime));
     if (!s.on || !tv.load || s.id !== tv.load.id) return;
     if (s.tracks && !tv.load.tracks) {
       tv.load.tracks = true;
@@ -175,6 +186,13 @@
     change('paused-for-cache', s.loading);
     change('pause', s.paused);
     if (s.ended) emit('mpv-event-ended', { reason: 'eof' });
+  };
+
+  // A TV was picked. Returns whether a video goes there from the PC.
+  tv.move = () => {
+    tv.state({ on: true, id: null });
+    if (tv.pc) begin(from(tv.pc, tv.pcTime));
+    return !!tv.load;
   };
 
   // Stremio's player keeps the chosen subtitles in its React state.
