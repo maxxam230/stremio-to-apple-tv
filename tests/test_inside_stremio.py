@@ -247,7 +247,7 @@ class Starting(OnStage):
                 s = await self.set()
                 s.follower.launched, done = time.monotonic() if launched else 0.0, []
 
-                async def find(*_):
+                async def find(*_, **_more):
                     done.append("find")
 
                 async def look():
@@ -259,6 +259,24 @@ class Starting(OnStage):
                 job.cancel()
                 self.assertIn(done.count("find"), finds)
                 self.assertIn(done.count("look"), looks)
+
+
+class FirstLook(OnStage):
+    async def test_opening_stremio_ends_the_wait(self):
+        """The app starts looking a moment before it opens Stremio. That may not cost a second."""
+        s = await self.set()
+        looks = []
+        s.patch(s.follower.page, "find", mock.AsyncMock(side_effect=lambda *_, blank=False: looks.append(blank)))
+        s.patch(stremio, "running", lambda: [])
+        s.patch(stremio, "installed", lambda: "x")
+        s.patch(stremio, "restart", lambda *_: None)
+        job = asyncio.create_task(s.follower.run())
+        await until(lambda: looks)
+        await asyncio.sleep(0.1)
+        await s.follower.launch()
+        await asyncio.sleep(0.4)
+        job.cancel()
+        self.assertGreater(sum(map(bool, looks)), 3)
 
 
 class AfterAnUpdate(OnStage):

@@ -11,6 +11,7 @@ import stremio
 from links import Video, original
 from media import Refused
 from page import Page
+from vlc import happens
 
 
 def log(*parts):
@@ -67,6 +68,7 @@ class Follower:
         self.moving = False  # another Apple TV was chosen during a video
         self.halting = False  # and the one before still closes it
         self.launched, self.launching = 0.0, False
+        self.hurry = asyncio.Event()  # Stremio is opening, so look for its page right now
         self.opened = False  # Stremio was open since the app started, or since it was opened again
         self.away = 0.0  # since when it is closed
         self.hidden = 0.0  # since when its window is hidden, which closing does when it may stay next to the clock
@@ -167,6 +169,7 @@ class Follower:
         self.config["stremio_port"] = stremio.free_port()
         base.save_config()
         log("starting")
+        self.hurry.set()
         self.launching = True  # one that is open closes first, and that doesn't count
         try:
             await asyncio.to_thread(stremio.restart, exe, self.config["stremio_port"])
@@ -178,10 +181,10 @@ class Follower:
         """Connect to Stremio whenever it is open."""
         tries, looked = 0, 0.0
         while True:
-            # Stremio's page loads again once it is found. The sooner that is, the less of it is seen.
+            # Its page is blank for less than a tenth of a second. Whoever finds it then doesn't have to load it again.
             starting = self.launched and time.monotonic() - self.launched < 30
             try:
-                page = await self.page.find(self.config.get("stremio_port"), 0.3 if starting else 2)
+                page = await self.page.find(self.config.get("stremio_port"), 0.1 if starting else 2, blank=starting)
                 if page:
                     await self.page.follow(page, self.set_up, self.hear)
                     tries = 0
@@ -197,7 +200,8 @@ class Follower:
                 except Exception as e:  # this has to go on, or Stremio is never linked again
                     log("could not see what it does:", base.describe(e))
             tries += 1
-            await asyncio.sleep(0.1 if starting else 1)
+            await happens(self.hurry, 0.02 if starting else 1)
+            self.hurry.clear()
 
     async def look(self):
         """Find out what Stremio does while there is no link."""
@@ -271,8 +275,12 @@ class Follower:
 
     async def set_up(self):
         """Runs for as long as there is a connection with the page."""
+        found = time.monotonic() - self.launched
         try:
-            if not await self.page.inject():
+            works = await self.page.inject()
+            if self.launched:
+                log(f"found its page after {found:.1f}s", "and loaded it again" if self.page.again else "and didn't have to load it again")
+            if not works:
                 self.state = "unsupported"
                 log("this version can't be followed, use the cast button")
                 return
