@@ -34,18 +34,18 @@ class Controls:
         self.laptop = -99.0  # when the laptop last did something that can clash
 
     def player(self):
-        """The Apple TV that commands are for: the one Stremio plays on, or else one that plays."""
+        """The screen that commands are for: the one Stremio plays on, or else one that plays, or the last one that did."""
         follower = self.manager.follower
         if follower.session:
             return follower.player
-        return max(self.manager.players, key=lambda p: (p.state() != "stopped", p.is_active(), p.started), default=None)
+        return self.manager.playing() or max(self.manager.screens(), key=lambda p: p.started, default=None)
 
     def took_over(self):
         """Someone did something on the laptop."""
         self.laptop = time.monotonic()
 
     async def do(self, command, value=None, player=None, source="laptop", who=""):
-        """Do this on the given Apple TV, or else on the one that plays. The source is laptop, phone or stremio (by itself).
+        """Do this on the given screen, or else on the one that plays. The source is laptop, phone or stremio (by itself).
         Who is only for the log."""
         check(command, value)
         if command in CLASHES:
@@ -56,7 +56,7 @@ class Controls:
         follower = self.manager.follower
         player = player or self.player()
         if player is None:
-            raise LookupError("There is no Apple TV")
+            raise LookupError("There is no Apple TV or phone")
         # With a video from Stremio, the follower has to know about it, because it tells Stremio.
         target = follower if follower.session and follower.player is player else player
         if command == "toggle":

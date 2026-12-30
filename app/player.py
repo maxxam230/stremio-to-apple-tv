@@ -3,10 +3,10 @@ import asyncio
 import time
 
 import base
-import media
 from appletv import Remote, Unreachable, VLC_APP
-from base import describe, hms, log, without_links
-from links import Links, app_link, converted_link, from_cast
+from base import describe, hms
+from links import app_link, converted_link, from_cast
+from screen import Replaced, Screen
 from vlc import Vlc
 
 
@@ -18,35 +18,25 @@ class KeepsClosing(Exception):
     """VLC quit twice within a minute."""
 
 
-class Replaced(Exception):
-    """Something else was asked for in the meantime."""
-
-
-class Player:
+class Player(Screen):
     """One Apple TV as a player. Its state comes from what is being prepared and from what VLC does."""
 
     CONNECT = 12  # seconds for VLC to open
+    TROUBLES = {**Screen.TROUBLES, Unreachable: "unreachable", RemoteOff: "remote-off", KeepsClosing: "keeps-closing"}
 
     def __init__(self, session, tv):
-        self.session = session
-        self.tv = tv
-        self.name = tv["name"]
+        self.tv, self.remote = tv, Remote(tv)
+        super().__init__(session, tv["id"], tv["name"], self.remote)
         self.udn = f"uuid:{tv['id']}"
-        self.remote = Remote(tv)
         self.vlc = Vlc(session, self.remote, tv)
-        self.links = Links(session, self.remote, self.log)
         self.vlc.on_pause = self.heard
         self.vlc.on_quit = self.recover
         self.vlc.on_found = self.close_leftover
         self.uri = ""
         self.meta = ""
         self.offset = 0
-        self.wanted = None  # the Video that should play now
-        self.shown = None  # the Video that VLC has open
-        self.burned = False  # whether Stremio converts the video, for its subtitles or audio track
         self.base = 0  # where a converted video begins
         self.goal = 0  # where the video that is loading should start
-        self.lengths = {}  # video -> duration
         self.link_failures = 0
         self.prepared = 0.0
         self.opening = None  # the task that asks the TV to open VLC
@@ -54,24 +44,39 @@ class Player:
         self.opened = False  # whether this app opened VLC, so it also closes it
         self.no_picture = False  # someone says that VLC has sound but no picture
         self.quit = -99.0  # when VLC last quit after something that this PC asked for
-        self.paused = False  # whether someone wants it paused. VLC can do something else for a moment.
         self.insisting = None  # the task that repeats a command when VLC does the opposite
-        self.changing = ""  # what is different about the video that opens again: audio or subtitles
         self.arrived = -99.0  # when the last video played at its place
         self.sent = -1  # the generation that VLC has a link of
-        self.generation = 0  # goes up with every new video and every stop
-        self.preparing = -1  # the generation of the video that is on its way
-        self.stopping = None
         self.leaving = False  # whether VLC is closing, because the app closes or this PC was picked
-        self.started = 0.0
-        self.trouble, self.detail = "", ""  # what is wrong: unreachable, remote-off, reopening, keeps-closing, confirm, refused or failed
 
-    def log(self, *parts):
-        log(f"{self.name}:", *parts)
+    # -- what others want to know ----------------------------------------------
+    @property
+    def lost(self):
+        """Since when the connection is gone during a video."""
+        return self.vlc.lost
 
-    def say(self, trouble, detail=""):
-        """Something is wrong with this TV, or with an empty word not any more. The message comes from situation.py."""
-        self.trouble, self.detail = trouble, without_links(detail)
+    @property
+    def why(self):
+        """Why the last video ended."""
+        return self.vlc.why
+
+    @property
+    def title(self):
+        return self.vlc.title
+
+    def row(self):
+        """This TV in the list of the window and the phones."""
+        return {"id": self.id, "name": self.name, "kind": self.kind, "paired": self.remote.paired, "vlc": self.vlc.status()}
+
+    def tell(self, facts):
+        """What a message can depend on, besides what every screen has."""
+        facts.paired, facts.vlc_open = self.remote.paired, self.vlc.connected
+        facts.closing = self.vlc.phase == "closing" and time.monotonic() - self.vlc.closing_at > 2
+        facts.other = self.vlc.has_video and not self.vlc.ours
+
+    def is_busy(self):
+        """Whether VLC has a video, or still closes one."""
+        return self.vlc.phase != "idle"
 
     # -- commands from Stremio -----------------------------------------------
     def load(self, uri, meta):
@@ -91,46 +96,10 @@ class Player:
         self.offset = start
         asyncio.create_task(self.attempt(self.begin(), video, start))
 
-    def begin(self):
-        """Something new is going to play. Returns its generation."""
-        if self.stopping:
-            self.stopping.cancel()
-            self.stopping = None
-        self.generation += 1
-        self.preparing = self.generation
-        self.started = time.monotonic()
-        self.changing = ""
-        self.wish(self.paused)  # what was repeated for the last video is over
-        self.say("")
-        return self.generation
-
-    def check(self, generation):
-        """End the work for a video that was replaced in the meantime."""
-        if generation != self.generation:
-            raise Replaced
-
     def open(self, video, start=0):
-        """Play a Video on the TV. Returns right away. An audio track means that Stremio may have to convert it."""
+        """Play a Video on the TV. An audio track means that Stremio may have to convert it."""
         self.uri, self.offset = "", 0
-        now = self.shown or (self.wanted if self.is_preparing else None)
-        generation = self.begin()
-        if now and now.link == video.link and now != video:
-            self.changing = "audio" if now.audio != video.audio else "subtitles"
-        asyncio.create_task(self.attempt(generation, video, start))
-
-    async def attempt(self, generation, video, start):
-        """Show the video, and turn what goes wrong into a word for the window."""
-        try:
-            await self._show(generation, video, start)
-        except Replaced:
-            pass
-        except Exception as e:  # shown in the window
-            if generation == self.generation:
-                self.preparing, self.shown = -1, None
-                self.log("could not play:", describe(e))
-                kind = {Unreachable: "unreachable", RemoteOff: "remote-off", KeepsClosing: "keeps-closing", media.Refused: "refused"}.get(type(e), "failed")
-                self.say(kind, describe(e))
-                self.links.forget()
+        super().open(video, start)
 
     async def _show(self, generation, video, start):
         """Every step from what someone asked for until it plays at its place. Between the steps, something else may be
@@ -414,8 +383,7 @@ class Player:
 
     def length(self):
         """How long the original is, or 0 when that isn't known yet."""
-        known = self.lengths.get(self.wanted.link) if self.wanted else None
-        return known or (0 if self.burned else self.vlc.duration)
+        return super().length() or (0 if self.burned else self.vlc.duration)
 
     async def go(self, ms):
         """Move to a point in the video."""
@@ -431,29 +399,10 @@ class Player:
         elif self.vlc.lost and not self.burned:
             self.vlc.lost_at = ms  # it goes on there when VLC is back
 
-    async def reload(self):
-        """Sound but no picture: close the video and open it again at the same place."""
-        if self.wanted:
-            at = self.place()
-            self.distrust()
-            self.open(self.wanted, at)
-
     def distrust(self):
         """VLC may play without its screen, so the video has to be opened again, and not closed with the menu button."""
-        self.shown, self.no_picture = None, True
-        self.wish(False)
-
-    async def halt(self):
-        """Stop whatever VLC plays, also if it didn't come from this PC."""
-        self.generation += 1
-        self.shown = None
-        self.wish(False)
-        self.say("")
-        if self.vlc.phase != "idle":
-            await self.close_video()
-            self.say("")
-        self.links.forget()
-        self.log("stopped")
+        super().distrust()
+        self.no_picture = True
 
     async def confirm(self, generation):
         """The Apple TV asks "Open in VLC?" after a link. Press the selected button once, but never when VLC already has the link."""
@@ -483,8 +432,7 @@ class Player:
             self.vlc.turn("playing" if self.vlc.started.is_set() else "loading")
 
     def wish(self, paused):
-        """Someone wants it paused or playing. What VLC does by itself never comes here."""
-        self.paused = paused
+        super().wish(paused)
         if self.insisting:
             self.insisting.cancel()
             self.insisting = None
@@ -529,54 +477,10 @@ class Player:
         if not self.paused and self.settling():
             self.insist("play", self.settling)
 
-    async def play(self):
-        """Go on, or try again after a problem."""
-        again = self.trouble and self.wanted and not self.shown and not self.is_preparing
-        self.wish(False)
-        if again:
-            self.open(self.wanted, self.place())
-        elif not self.is_preparing:
-            await self.order("play")
-        self.keep_playing()
-
-    async def pause(self):
-        self.wish(True)
-        if not self.is_preparing:  # otherwise it pauses as soon as it plays
-            await self.order("pause")
-
-    async def skip(self, ms):
-        """Skips count from the latest position, so quick presses add up."""
-        await self.go(self.place() + ms)
-
     async def volume(self, button):
         """The same volume buttons as on the Apple TV remote. Needs pairing, because VLC has no volume control."""
         if self.remote.paired:
             await self.remote.press(button)
-
-    def stop(self):
-        """Stremio stops before every skip, so wait a moment to see if a new start follows."""
-        self.generation += 1
-        self.wish(False)
-        self.say("")
-        if self.stopping:
-            self.stopping.cancel()
-        if self.shown or self.vlc.phase != "idle":
-            self.stopping = asyncio.create_task(self._stop())
-
-    async def _stop(self):
-        await asyncio.sleep(1.5)
-        self.stopping, self.shown = None, None
-        generation = self.generation
-        try:
-            await self.close_video()
-        except Exception as e:
-            self.log("could not stop VLC:", describe(e))
-        if generation == self.generation:  # otherwise the next video is already loading
-            self.links.forget()
-
-    @property
-    def is_preparing(self):
-        return self.preparing == self.generation
 
     def state(self):
         """loading, playing, paused or stopped."""
@@ -591,10 +495,6 @@ class Player:
         if self.vlc.phase == "paused" and not self.paused:
             return "loading"  # nobody asked for that, so it goes on in a moment
         return {"idle": "stopped", "closing": "stopped", "opening": "loading"}.get(self.vlc.phase, self.vlc.phase)
-
-    def is_active(self):
-        """Whether VLC has a video that came from here."""
-        return self.shown is not None and self.state() in ("playing", "paused")
 
     def position(self):
         # Stremio adds the starting point itself, because it expects a converted video that begins there.

@@ -7,13 +7,13 @@ import base
 import stremio
 from situation import Facts, message
 
-READY = dict(tvs=True, name="TV", stremio="on", vlc_open=True)
+READY = dict(screens=True, name="TV", stremio="on", vlc_open=True)
 
 
 class Messages(unittest.TestCase):
     def test_every_row(self):
         for facts, title, button in (
-            (dict(tvs=False, stremio="closed"), "Add your Apple TV", "Find Apple TVs"),
+            (dict(screens=False, stremio="closed"), "Add your Apple TV", "Find Apple TVs"),
             (dict(stremio="closed"), "Stremio is not running", "Open Stremio"),
             (dict(stremio="restart"), "Stremio has to restart once", "Restart Stremio"),
             (dict(stremio="starting"), "Opening Stremio…", ""),
@@ -57,7 +57,7 @@ class Messages(unittest.TestCase):
         self.assertEqual(message(Facts(**{**READY, "stremio": "restart", "cast": True, "state": "playing"}))["title"], "Playing on TV")
 
     def test_a_phone_can_not_open_things_on_the_pc(self):
-        for facts in (dict(tvs=False), dict(stremio="closed"), dict(stremio="restart"), dict(trouble="unreachable"), dict(other=True)):
+        for facts in (dict(screens=False), dict(stremio="closed"), dict(stremio="restart"), dict(trouble="unreachable"), dict(other=True)):
             m = message(Facts(**{**READY, **facts}), phone=True)
             self.assertEqual((m["button"], m["do"]), ("", ""))
         self.assertEqual(message(Facts(**{**READY, "stremio": "closed"}), phone=True)["title"], "Stremio is not running on the PC")

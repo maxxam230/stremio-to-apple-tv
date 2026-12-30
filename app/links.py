@@ -102,7 +102,28 @@ class Links:
             return ""
 
     async def subtitles(self, url, delay_ms):
-        """Fetch subtitles, turn them into UTF-8, apply Stremio's delay and serve them from here."""
+        """Serve subtitles from here, with Stremio's delay in them."""
+        text = await self.read_subtitles(url)
+        if delay_ms and "-->" in text:
+            text = shift_subtitles(text, delay_ms)
+        ext = "vtt" if text.lstrip().startswith("WEBVTT") else "ass" if "[Script Info]" in text else "srt"
+        token = secrets.token_hex(12)
+        self.shared[token] = text.encode("utf-8")
+        return f"{self.address()}/{token}/subtitles.{ext}"
+
+    async def webvtt_for(self, video):
+        """The subtitles of this Video as text for a browser, or empty. Without them it still plays."""
+        if not video.subs:
+            return ""
+        try:
+            text = webvtt(await self.read_subtitles(video.subs))
+            return shift_subtitles(text, video.delay) if video.delay else text
+        except Exception as e:
+            self.log("could not load the subtitles:", describe(e))
+            return ""
+
+    async def read_subtitles(self, url):
+        """Fetch subtitles, and turn them into text, whatever they were written in."""
         async with media.fetch(self.session, url, timeout=aiohttp.ClientTimeout(total=8)) as r:
             r.raise_for_status()
             raw = await media.read_all(r, 5_000_000)
@@ -116,12 +137,7 @@ class Links:
                 continue
         if "-->" not in text and "[Script Info]" not in text:
             raise RuntimeError("Unknown subtitle format")
-        if delay_ms and "-->" in text:
-            text = shift_subtitles(text, delay_ms)
-        ext = "vtt" if text.lstrip().startswith("WEBVTT") else "ass" if "[Script Info]" in text else "srt"
-        token = secrets.token_hex(12)
-        self.shared[token] = text.encode("utf-8")
-        return f"{self.address()}/{token}/subtitles.{ext}"
+        return text
 
 
 def app_link(video, subs):
@@ -153,6 +169,22 @@ def converted_link(video, subs, delay, audio, start):
     if audio:
         query["audioTrack"] = audio
     return f"{stremio.SERVER}/casting/transcode.mp4?" + urlencode(query)
+
+
+def webvtt(text):
+    """Subtitles in the only kind that a browser reads."""
+    if text.lstrip().startswith("WEBVTT"):
+        return text
+    if "[Script Info]" in text:
+        lines = []
+        for m in re.finditer(r"^Dialogue:[^,]*,\s*(\d+):(\d\d):(\d\d)\.(\d\d),\s*(\d+):(\d\d):(\d\d)\.(\d\d),(?:[^,]*,){6}(.*)$", text, re.M):
+            words = re.sub(r"\{[^}]*\}", "", m[9]).replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ").strip()
+            if words:
+                lines.append(f"{int(m[1]):02}:{m[2]}:{m[3]}.{m[4]}0 --> {int(m[5]):02}:{m[6]}:{m[7]}.{m[8]}0\n{words}\n")
+        return "WEBVTT\n\n" + "\n".join(lines)
+    # Two different programs write a comma or a point, and some leave out the hours
+    timing = re.compile(r"(\d+:\d\d:\d\d|\d\d:\d\d)[,.](\d{3})")
+    return "WEBVTT\n\n" + "\n".join(timing.sub(r"\1.\2", line) if "-->" in line else line for line in text.splitlines())
 
 
 def shift_subtitles(text, ms):

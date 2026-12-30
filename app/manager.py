@@ -87,14 +87,28 @@ class Manager:
         player.vlc.on_change = self.follower.poke.set
         self.watchers[player] = asyncio.create_task(follow_vlc())
 
+    def screens(self):
+        """Everything that Stremio's video can go to: the Apple TVs and the paired phones, also a phone that isn't here now."""
+        return [*self.players, *self.phones.screens]
+
+    def listed(self, own=None):
+        """The screens that can be picked. A phone only while its page is open, and on its own page not the other phones.
+        The one that is picked always stays in the list."""
+        target = self.follower.target
+        return [*self.players, *(p for p in self.phones.screens if p.id == target or p.here and own in (None, p.id))]
+
     def player(self, id):
-        """The Apple TV with this id, or None."""
-        return next((p for p in self.players if p.tv["id"] == id), None)
+        """The screen with this id, or None."""
+        return next((p for p in self.screens() if p.id == id), None)
+
+    def playing(self):
+        """The screen that plays something, or None. With several, the one that started last."""
+        return max((p for p in self.screens() if p.state() != "stopped"), key=lambda p: (p.is_active(), p.started), default=None)
 
     def is_playing(self):
         """Whether an update would interrupt something."""
         s = self.follower.session
-        return bool(s and s.stage != "over") or any(p.state() != "stopped" for p in self.players)
+        return bool(s and s.stage != "over") or self.playing() is not None
 
     async def resize(self, width, height, big):
         """Remember the size of the window."""
@@ -113,7 +127,7 @@ class Manager:
         while True:
             await sleep(45)
             player = self.follower.target_player()
-            if player and player.remote.paired and not player.remote.atv:
+            if player in self.players and player.remote.paired and not player.remote.atv:
                 try:
                     await player.remote.connect()
                     if player.trouble == "unreachable":
@@ -121,18 +135,18 @@ class Manager:
                 except Exception:
                     pass  # it is probably switched off
 
-    def message(self, phone=False):
-        """What is going on, in words. Phones get the same, without what only the PC can do."""
+    def message(self, phone=""):
+        """What is going on, in words. A phone, given by its id, gets the same without what only the PC can do."""
         f, s = self.follower, self.follower.session
-        cast = next((p for p in self.players if p.state() != "stopped"), None) if not s else None
+        cast = self.playing() if not s else None
         player = f.player if s else cast or f.target_player()
-        facts = Facts(tvs=bool(self.players), stremio=f.state, cast=cast is not None, moving=f.moving, why=s.why if s else "")
+        facts = Facts(screens=bool(self.screens()), stremio=f.state, cast=cast is not None, moving=f.moving, why=s.why if s else "")
         if player:
-            facts.name, facts.paired, facts.vlc_open, facts.state = player.name, player.remote.paired, player.vlc.connected, player.state()
+            facts.name, facts.kind, facts.state = "this phone" if player.id == phone else player.name, player.kind, player.state()
+            facts.trouble, facts.detail = player.trouble, player.detail
             facts.changing = player.changing if player.settling() else ""
-            facts.closing = player.vlc.phase == "closing" and time.monotonic() - player.vlc.closing_at > 2
-            facts.trouble, facts.detail, facts.other = player.trouble, player.detail, player.vlc.has_video and not player.vlc.ours
-        return message(facts, phone)
+            player.tell(facts)
+        return message(facts, bool(phone))
 
     async def fix(self, what):
         """The button of the message, unless there is another message by now."""
@@ -162,7 +176,7 @@ class Manager:
         f = self.follower
         if f.away or time.monotonic() - f.dropped < 6:
             return ""  # Stremio was closed or is just closing, so everything closes in a moment
-        if not self.players:
+        if not self.screens():
             return "tvs"
         if f.state in ("restart", "failed", "unsupported", "missing", "closed"):
             return f.state
@@ -225,7 +239,7 @@ class Manager:
         """What our controls in Stremio's page show. Nothing private may be in here."""
         f, message = self.follower, self.message()
         info = f.info if f.session else None
-        return {"tvs": [{"id": p.tv["id"], "name": p.name} for p in self.players], "target": f.target, "message": message,
+        return {"tvs": [{"id": p.id, "name": p.name, "kind": p.kind} for p in self.listed()], "target": f.target, "message": message,
                 "video": None if info is None else {k: info.get(k) for k in ("name", "season", "episode", "episodeTitle", "background")},
                 "again": bool(f.session and f.session.stage in ("loading", "playing")), "update": self.updates.waiting()}
 
@@ -234,14 +248,13 @@ class Manager:
         added = {p.tv["identifier"] for p in self.players}
         follower = self.follower
         playing = follower.player if follower.session else None
-        busy = [p for p in self.players if p.state() != "stopped"]
-        if playing is None or (playing not in busy and busy):
-            playing = max(busy, key=lambda p: p.started, default=playing)
+        if playing is None or playing.state() == "stopped":
+            playing = self.playing() or playing
         now = None
         if playing:
             ours = follower.session is not None and follower.player is playing
-            now = {"tv": playing.tv["id"], "name": playing.name, "state": playing.state(), "time": int(playing.place()), "duration": int(follower.length() if ours else playing.length()),
-                   "ours": ours, "info": follower.info if ours else {"name": playing.vlc.title}, "reload": bool(playing.wanted),
+            now = {"tv": playing.id, "name": playing.name, "state": playing.state(), "time": int(playing.place()), "duration": int(follower.length() if ours else playing.length()),
+                   "ours": ours, "info": follower.info if ours else {"name": playing.title}, "reload": bool(playing.wanted),
                    "loaded": round(playing.links.source.loaded(), 2) if playing.links.source and playing.wanted and not playing.burned else 0,
                    "choices": follower.choices() if ours else None}
         return {
@@ -249,7 +262,7 @@ class Manager:
             "cast": self.stremio,
             "target": follower.target,
             "now": now,
-            "tvs": [{"id": p.tv["id"], "name": p.name, "paired": p.remote.paired, "vlc": p.vlc.status()} for p in self.players],
+            "tvs": [p.row() for p in self.players],
             "found": [{"identifier": i, "name": d.name, "version": d.device_info.version, "address": str(d.address), "added": i in added} for i, d in self.found.items()],
             **self.updates.status(),
             "phones": [{"id": p["id"], "name": p["name"]} for p in self.phones.paired],
@@ -343,13 +356,17 @@ class Manager:
             finally:
                 await session.close()
 
+    async def take_back(self, screen):
+        """A screen is going to be removed. Its video stops first."""
+        if self.follower.player is screen and self.follower.session:
+            await screen.halt()
+            self.follower.clear()
+
     async def remove(self, id):
         """Forget this Apple TV, with its pairing key."""
         p = self.player(id)
-        if p:
-            if self.follower.player is p and self.follower.session:
-                await p.halt()
-                self.follower.clear()
+        if p in self.players:
+            await self.take_back(p)
             self.players.remove(p)
             self.watchers.pop(p).cancel()
             p.links.forget()
@@ -363,7 +380,7 @@ class Manager:
 
     async def warm_up(self, player):
         """Open VLC on the chosen Apple TV, so that a video starts right away."""
-        if player is self.follower.target_player() and player.remote.paired and not player.is_preparing:
+        if player in self.players and player is self.follower.target_player() and player.remote.paired and not player.is_preparing:
             ready = await player.prepare()
             player.log("ready" if ready else "VLC can't be reached yet")
 
@@ -372,16 +389,16 @@ class Manager:
         self.closing, self.released = not again, True
         self.console.stop()  # it is this same program, and an installer has to replace that
         await self.follower.release()
-        await self.leave_tvs()
+        await self.leave_screens()
 
-    async def leave_tvs(self):
-        """Close our video and VLC everywhere, except where someone uses something else."""
+    async def leave_screens(self):
+        """Stop our video and close VLC everywhere, except where someone uses something else."""
         async def leave(player):
             try:
                 await asyncio.wait_for(player.leave(), 6)
             except Exception as e:
-                player.log("could not close VLC:", describe(e))
-        await asyncio.gather(*(leave(p) for p in self.players))
+                player.log("could not leave it:", describe(e))
+        await asyncio.gather(*(leave(p) for p in self.screens()))
 
     async def refresh_addresses(self):
         """Routers sometimes give an Apple TV a new address."""

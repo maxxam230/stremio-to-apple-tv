@@ -8,6 +8,7 @@ import aiohttp
 
 import base
 import stremio
+from base import is_text, is_yes_or_no
 from links import Video, original
 from media import Refused
 from page import Page
@@ -30,14 +31,6 @@ class Session:
     why: str = ""  # why it is over: ended, tv (someone stopped it there) or app
 
 
-def is_text(value):
-    return isinstance(value, str)
-
-
-def is_yes_or_no(value):
-    return isinstance(value, bool)
-
-
 # Everything that Stremio's page may say, and what has to be in it
 SAYS = {"load": {"id": base.is_number, "url": is_text, "start": base.is_number}, "stop": {"id": base.is_number}, "pause": {"value": is_yes_or_no}, "seek": {"to": base.is_number},
         "skip": {"by": base.is_number}, "volume": {"up": is_yes_or_no}, "audio": {"track": base.is_number},
@@ -48,7 +41,7 @@ BUTTONS = ("choose", "again", "fix", "settings")  # of our controls in its page
 def understood(m):
     """Whether this is something that the page may say, with values that can be right."""
     parts = SAYS.get(m.get("type")) if isinstance(m, dict) and is_text(m.get("type")) else None
-    return parts is not None and all(right(m.get(name)) for name, right in parts.items())
+    return parts is not None and base.fits(m, parts)
 
 
 class Follower:
@@ -92,15 +85,15 @@ class Follower:
     # -- which TV --------------------------------------------------------------
     @property
     def target(self):
-        """The chosen Apple TV's id, or "pc" for this PC. Only a person changes it, with choose()."""
+        """The id of the chosen Apple TV or phone, or "pc" for this PC. Only a person changes it, with choose()."""
         return self.chosen if self.manager.player(self.chosen) else "pc"
 
     def target_player(self):
-        """The chosen Apple TV, or None on this PC."""
+        """The chosen Apple TV or phone, or None on this PC."""
         return self.manager.player(self.target)
 
     async def choose(self, id, who="the laptop"):
-        """Someone picked an Apple TV or this PC. A video that plays moves along, and goes on at the same spot."""
+        """Someone picked an Apple TV, a phone or this PC. A video that plays moves along, and goes on at the same spot."""
         before, came = self.player, self.target
         if self.session and before and before is self.manager.player(id) and not self.halting:
             return  # it plays there already
@@ -116,7 +109,7 @@ class Follower:
                 if plays and self.on:
                     await self.page.js("window.__tv && window.__tv.state({on: false, here: true})")
             finally:
-                await self.manager.leave_tvs()
+                await self.manager.leave_screens()
             return
         if self.on and not self.session and came == "pc" and await self.moves():
             return
@@ -174,12 +167,16 @@ class Follower:
             self.launching = False
         self.opened, self.away, self.hidden = False, 0.0, 0.0  # it counts as open once it is seen
 
+    def is_starting(self):
+        """Whether the app just opened Stremio, so that its page can come any moment."""
+        return bool(self.launched) and time.monotonic() - self.launched < 30
+
     async def run(self):
         """Connect to Stremio whenever it is open."""
         tries, looked = 0, 0.0
         while True:
             # Stremio's page loads again once it is found. The sooner that is, the less of it is seen.
-            starting = self.launched and time.monotonic() - self.launched < 30
+            starting = self.is_starting()
             try:
                 page = await self.page.find(self.config.get("stremio_port"), 0.3 if starting else 2)
                 if page:
@@ -202,7 +199,6 @@ class Follower:
     async def look(self):
         """Find out what Stremio does while there is no link."""
         open_now = await asyncio.to_thread(stremio.running)
-        starting = self.launched and time.monotonic() - self.launched < 30
         if open_now:
             self.opened, self.away = True, 0.0
         elif self.opened and not self.launching and (not self.away or await asyncio.to_thread(stremio.updating)):
@@ -213,7 +209,7 @@ class Follower:
                 return
             await self.let_go()
             self.state = "restart" if open_now else "cut"
-        elif starting:
+        elif self.is_starting():
             self.state = "starting"
         elif open_now:
             self.state = "failed" if self.launched else "restart"
@@ -280,7 +276,7 @@ class Follower:
         state = {"on": self.target_player() is not None, "id": s.id if s else None}
         if s and p:
             does = "loading" if self.halting else p.state()  # it stops there because it goes to another TV
-            if p.vlc.lost:
+            if p.lost:
                 s.at = p.place()
             if s.stage != "choosing" and does in ("playing", "paused"):
                 s.stage, s.at, self.moving = "playing", p.place(), False
@@ -289,9 +285,9 @@ class Follower:
             elif s.stage == "playing" and does == "stopped" and not p.stopping:
                 s.stage = "over"
                 length = p.length()
-                ended = p.vlc.why in ("ended", "tv") and length > 0 and length - s.at < 15000
-                log("the video ended" if ended else "the video was stopped" if p.vlc.why == "app" else "the video was stopped on the TV")
-                s.why = "ended" if ended else "app" if p.vlc.why == "app" else "tv"
+                ended = p.why in ("ended", "tv") and length > 0 and length - s.at < 15000
+                log("the video ended" if ended else "the video was stopped" if p.why == "app" else "the video was stopped on the TV")
+                s.why = "ended" if ended else "app" if p.why == "app" else "tv"
                 p.links.forget()
             paused = p.paused or s.stage == "over"
             state.update(time=round(s.at), duration=round(self.length()), paused=paused, ended=ended, tracks=s.tracks,
@@ -357,6 +353,7 @@ class Follower:
         """Play the video of this session from here, with the subtitles and audio track that were chosen."""
         s = self.session
         s.stage, s.at, s.why = "loading", at, ""
+        self.teach()
         self.player.open(Video(s.video, *self.subs, s.audio), at)
 
     async def hear(self, m):
@@ -474,15 +471,22 @@ class Follower:
             return
         try:
             s.length = round((found["format"].get("duration") or 0) * 1000)
-            if s.length and self.player:
-                self.player.lengths[s.video] = s.length
             audio = [t for t in found["streams"] if t.get("track") == "audio"]
-            if self.player:
-                self.player.links.tracks[s.video] = [t["index"] for t in audio]
             s.tracks = [{"id": n + 1, "type": "audio", "lang": t.get("language") or f"Track {n + 1}", "title": t.get("title") or t.get("language") or "", "codec": t.get("codec"),
                             "demux-channel-count": t.get("channels"), "index": t["index"], "first": n == 0} for n, t in enumerate(audio)]
         except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
             return
+        finally:
+            if self.session is s and self.player:
+                self.teach()
+
+    def teach(self):
+        """Tell the screen what is known about this video. When it moves, the next screen doesn't know that yet."""
+        s, p = self.session, self.player
+        if s.length:
+            p.lengths[s.video] = s.length
+        if s.tracks is not None:
+            p.links.tracks[s.video] = [t["index"] for t in s.tracks]
 
     async def pause(self):
         if self.session.stage == "choosing":

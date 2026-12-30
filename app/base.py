@@ -45,9 +45,22 @@ def describe(e):
     return without_links(text) or type(e).__name__
 
 
+def is_text(value):
+    return isinstance(value, str)
+
+
+def is_yes_or_no(value):
+    return isinstance(value, bool)
+
+
 def is_number(value):
     """Whether this can be a time or an amount. What comes from outside can also be a word, true, endless or not a number."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1e12
+
+
+def fits(message, parts):
+    """Whether everything that a message has to hold is in it, with values that can be right."""
+    return isinstance(message, dict) and all(right(message.get(name)) for name, right in parts.items())
 
 
 def log(*parts):
@@ -91,16 +104,28 @@ def save_config():
     os.replace(new, CONFIG_FILE)  # in one step, so that a crash never leaves half a file
 
 
-def networks():
-    """IPv4 networks of this PC, leaving out virtual adapters when there is a real one."""
+def adapters():
+    """The IPv4 networks of this PC, each with the name of its adapter. Leaves out virtual ones when there is a real one."""
     virtual = re.compile(r"vethernet|wsl|virtualbox|vmware|docker|hyper-v|tailscale|zerotier|vpn|wireguard|\btun|\btap", re.I)
     found = []
     for adapter in ifaddr.get_adapters():
         for ip in adapter.ips:
             if ip.is_IPv4 and not ip.ip.startswith(("127.", "169.254.")):
-                found.append((bool(virtual.search(adapter.nice_name)), ipaddress.ip_interface(f"{ip.ip}/{ip.network_prefix}")))
-    real = [n for is_virtual, n in found if not is_virtual]
-    return real or [n for _, n in found]
+                found.append((adapter.nice_name, ipaddress.ip_interface(f"{ip.ip}/{ip.network_prefix}")))
+    return [(name, n) for name, n in found if not virtual.search(name)] or found
+
+
+def networks():
+    """IPv4 networks of this PC."""
+    return [n for _, n in adapters()]
+
+
+def network_kind():
+    """How this PC is on the home network: Wi-Fi, cable, or nothing when it isn't."""
+    names = [name for name, _ in adapters()]
+    if not names:
+        return ""
+    return "Wi-Fi" if re.search(r"wi-?fi|wireless|wlan|802\.11", names[0], re.I) else "cable"
 
 
 def own_addresses():
@@ -110,6 +135,8 @@ def own_addresses():
 
 def address_for(peer):
     """The address of this PC that the given device can reach."""
+    if peer == "127.0.0.1":  # a program on this PC
+        return peer
     nets = networks()
     try:
         for net in nets:

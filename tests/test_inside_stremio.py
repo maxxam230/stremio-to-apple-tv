@@ -29,7 +29,7 @@ class Panel(FromStremio):
         s = await self.playing()
         await until(lambda: s.panel.get("video") and s.panel["video"]["name"] and s.panel["message"]["title"] == "Playing on TV")
         self.assertEqual((s.panel["target"], s.panel["message"]["title"], s.panel["video"]["name"]), ("tv", "Playing on TV", "A film"))
-        self.assertEqual(s.panel["tvs"], [{"id": "tv", "name": "TV"}])
+        self.assertEqual(s.panel["tvs"], [{"id": "tv", "name": "TV", "kind": "tv"}])
         self.assertTrue(s.panel["again"])
         for secret in ("credentials", "log", "address", "identifier", str(s.films)):
             self.assertNotIn(secret, json.dumps(s.panel))
