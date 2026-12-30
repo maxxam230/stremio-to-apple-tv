@@ -43,6 +43,7 @@ class Stage:
         self.subs, self.number, self.on_page = None, 0, None
         self.panel, self.placed = None, True  # what our controls in its page show, and whether they can be there
         self.moves = lambda: False  # what Stremio does with its video on the PC when a TV is picked
+        self.converted = []  # what Stremio's converter was asked: which film, which piece and the question
         self.refuses, self.refused, self.asked = 99, [], []  # what the servers that are strict have seen
 
     async def serve(self, app):
@@ -85,8 +86,20 @@ class Stage:
 
         async def subtitles(_request):
             return web.Response(text="1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+
+        async def convert(request):
+            """Stremio's converter, which writes its whole question behind every address."""
+            path, question = request.match_info["path"], request.query_string
+            self.converted.append((request.match_info["id"], path, request.query.copy()))
+            if path == "master.m3u8":
+                text = "#EXTM3U\n" + "".join(f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="{n}",URI="audio{n}.m3u8?{question}"\n' for n in (0, 1)) + f"#EXT-X-STREAM-INF:BANDWIDTH=164000\nvideo0.m3u8?{question}"
+                return web.Response(text=text)
+            if path.endswith(".m3u8"):
+                return web.Response(text=f'#EXTM3U\n#EXT-X-MAP:URI="video0/init.mp4?{question}"\n#EXTINF:6,\nvideo0/segment1.m4s?{question}\n#EXT-X-ENDLIST')
+            return web.Response(body=b"..hev1.." if path.endswith("init.mp4") else b"piece")
         app = web.Application()
         app.router.add_get("/hlsv2/probe", probe)
+        app.router.add_get("/hlsv2/{id}/{path:.+}", convert)
         app.router.add_get("/s.srt", subtitles)
         app.router.add_get("/refused.mkv", refuse)
         app.router.add_get("/signed/{film}", signed)

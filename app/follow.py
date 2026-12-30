@@ -332,7 +332,7 @@ class Follower:
                 log("the video ended" if ended else "the video was stopped" if p.why == "app" else "the video was stopped on the TV")
                 s.why = "ended" if ended else "app" if p.why == "app" else "tv"
                 p.links.forget()
-            paused = p.paused or s.stage == "over"
+            paused = p.paused or does == "paused" or s.stage == "over"
             state.update(time=round(s.at), duration=round(self.length()), paused=paused, ended=ended, tracks=s.tracks,
                          loading=does == "loading" and s.stage != "choosing" and not paused)
         await self.page.js(f"window.__tv && window.__tv.state({json.dumps(state)})")
