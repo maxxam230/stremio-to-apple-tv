@@ -95,12 +95,30 @@ class Install(OnStage):
             update.restart(self.exe)
             self.assertEqual(began.call_args[0][0], [str(self.exe), "--updated"])
 
+    async def test_a_new_version_that_does_not_start(self):
+        for installed, setup in ((True, False), (False, False), (False, True)):
+            with self.subTest(installed=installed, setup=setup):
+                s = await self.set_up(installed, "v" + (update.VERSION if setup else "99.0.0"), update.FILE, update.SETUP)
+                self.updates.start = s.manager.restart
+                with mock.patch("subprocess.Popen", side_effect=OSError("blocked")), self.assertRaises((OSError, RuntimeError)):
+                    await self.updates.install(setup=setup)
+                f = s.follower
+                self.assertEqual((self.updates.progress, f.closing, s.manager.closing, s.manager.finished()), (None, False, False, False))
+                f.opened, f.away = True, 0.1
+                self.assertTrue(s.manager.finished())  # it still closes together with Stremio
+
+    async def test_the_console_goes_too(self):
+        s = await self.set_up(True, "v99.0.0")
+        s.manager.console.stop = mock.Mock()
+        await s.manager.release()
+        s.manager.console.stop.assert_called_once()  # it is the same program, so the installer would wait for it
+
     async def test_what_the_installer_asks(self):
         s = await self.set_up(True, "v99.0.0")
         done = []
         with mock.patch.object(shortcuts, "change", lambda _: done.append("change")), mock.patch.object(shortcuts, "put_back", lambda _: done.append("back")), \
              mock.patch.object(main, "stop_open_one", lambda: done.append("stop")):
-            for words, does in (([], []), (["--icon", "on"], ["change"]), (["--icon", "off"], ["back"]), (["--quit"], ["stop"]), (["--uninstall"], ["stop", "back"])):
+            for words, does in (([], []), (["--icon", "on"], ["stop", "change"]), (["--icon", "off"], ["stop", "back"]), (["--quit"], ["stop"]), (["--uninstall"], ["stop", "back"])):
                 done.clear()
                 self.assertEqual((main.for_installer(["x.exe", *words]), done), (bool(words), does))
         self.assertFalse(s.manager.finished())

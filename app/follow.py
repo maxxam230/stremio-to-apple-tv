@@ -65,6 +65,7 @@ class Follower:
         self.state = "closed"  # on, or why not: closed, restart, starting, failed, unsupported, missing, cut (closed during a video) or reconnecting
         self.dropped = 0.0  # when the link was lost
         self.moving = False  # another Apple TV was chosen during a video
+        self.halting = False  # and the one before still closes it
         self.launched, self.launching = 0.0, False
         self.opened = False  # Stremio was open since the app started, or since it was opened again
         self.away = 0.0  # since when it is closed
@@ -79,6 +80,7 @@ class Follower:
         """Nothing from Stremio plays any more."""
         self.session = None
         self.player = None
+        self.moving = False
         self.info = {}
         self.subs = ("", 0)
         self.latest = {}  # what Stremio last said about its player
@@ -100,7 +102,7 @@ class Follower:
     async def choose(self, id, who="the laptop"):
         """Someone picked an Apple TV or this PC. A video that plays moves along, and goes on at the same spot."""
         before, came = self.player, self.target
-        if self.session and before and before is self.manager.player(id):
+        if self.session and before and before is self.manager.player(id) and not self.halting:
             return  # it plays there already
         if id != "pc":
             await self.manager.use_network()
@@ -118,9 +120,16 @@ class Follower:
             return
         if self.on and not self.session and came == "pc" and await self.moves():
             return
+        if self.halting and self.session:
+            return  # the choice before this one still closes the video, and then goes to the TV that is chosen by then
         if self.session and before:
-            at, paused, self.moving = before.place(), before.paused, True
-            await before.halt()
+            s, at, paused, self.moving, self.halting = self.session, before.place(), before.paused, True, True
+            try:
+                await before.halt()
+            finally:
+                self.halting = False
+            if self.session is not s:
+                return  # it went back to this PC in the meantime, or to another video
             self.player = self.target_player()
             self.player.wish(paused)
             self.show(at)  # go on there

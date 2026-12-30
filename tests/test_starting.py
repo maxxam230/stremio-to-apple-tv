@@ -13,6 +13,7 @@ import base
 import dlna
 import links
 import manager
+import player
 import media
 import stremio
 
@@ -189,6 +190,29 @@ class ThisPc(OnStage):
         await s.follower.choose("tv")
         await s.plays(100_000)
         self.assertEqual(s.vlc.count("open"), 1)
+
+    async def test_another_choice_while_the_video_moves(self):
+        for then, plays_on in (("pc", []), ("tv", ["tv"]), ("three", ["three"]), (None, ["two"])):
+            with self.subTest(then=then):
+                s = await self.set()
+                s.link_stremio()
+                s.play_in_stremio(start=60_000)
+                await s.plays(60_000)
+                s.manager.players += [player.Player(s.session, {"id": i, "name": i, "identifier": i, "address": "127.0.0.1"}) for i in ("two", "three")]
+                shown, halt = [], s.player.halt
+
+                async def slow():
+                    await asyncio.sleep(0.3)
+                    await halt()
+                s.patch(s.player, "halt", slow)
+                s.patch(s.follower, "show", lambda at: shown.append(s.follower.player.tv["id"]))
+                first = asyncio.create_task(s.follower.choose("two"))
+                await asyncio.sleep(0.1)
+                if then:
+                    await s.follower.choose(then)
+                await first
+                self.assertEqual((shown, s.follower.target), (plays_on, then or "two"))
+                self.assertEqual(s.follower.moving, bool(plays_on))
 
     async def test_picking_this_pc_closes_vlc(self):
         s = await self.set()

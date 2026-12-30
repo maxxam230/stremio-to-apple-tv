@@ -13,6 +13,8 @@ import stremio
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows")
 class Shortcuts(unittest.TestCase):
+    really_installed = staticmethod(stremio.installed)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
@@ -87,6 +89,31 @@ class Shortcuts(unittest.TestCase):
         (self.menu / "Stremio broken.lnk").write_bytes(b"stremio")
         shortcuts.change(self.app)
         self.assertEqual(self.read(self.links[0])[0], self.app)
+
+    def test_a_busy_one_does_not_stop_the_rest(self):
+        shortcuts.change(self.app)
+        save, first = shortcuts.Link.save, self.links[0]
+
+        def busy(link):
+            if link.path == first:
+                raise PermissionError
+            save(link)
+        base.CONFIG.clear()  # so that each one has to be saved
+        with mock.patch.object(shortcuts.Link, "save", busy):
+            shortcuts.put_back(self.app)
+        self.assertEqual([self.read(link)[0] for link in self.links], [self.app, self.stremio, self.stremio])
+
+    def test_pinned_again_from_the_start_menu(self):
+        shortcuts.change(self.app)
+        pin = self.taskbar / "Stremio.lnk"
+        pin.write_bytes(self.links[0].read_bytes())
+        shortcuts.put_back(self.app)
+        self.assertEqual(self.read(pin)[0], self.stremio)
+
+    def test_stremio_in_an_unusual_folder(self):
+        shortcuts.change(self.app)
+        with mock.patch.object(stremio, "running", lambda: []), mock.patch.dict("os.environ", {"LOCALAPPDATA": "", "ProgramFiles": "", "ProgramFiles(x86)": ""}), mock.patch("winreg.QueryValue", side_effect=OSError):
+            self.assertEqual(self.really_installed(), self.stremio)
 
     def test_pinned(self):
         self.assertFalse(shortcuts.pinned())

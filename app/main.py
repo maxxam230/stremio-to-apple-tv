@@ -90,9 +90,9 @@ async def keep_icon(manager):
 
 
 async def until_closed(manager):
-    """Wait until Stremio is closed, and open our window when something needs it. As long as Stremio didn't open yet, the app
-    stops with our window."""
-    asked, reason, since, closed, started = set(), "", 0.0, 0, time.monotonic()
+    """Wait until Stremio is closed, and open our window when something needs it. As long as Stremio didn't open yet or isn't
+    linked, the app stops with our window: then nothing else shows that it runs."""
+    asked, reason, since, closed, started, shown = set(), "", 0.0, 0, time.monotonic(), False
     while not manager.finished():
         now, last = time.monotonic(), reason
         reason = manager.needs_window()
@@ -101,7 +101,10 @@ async def until_closed(manager):
         if reason and reason not in asked and now - since >= 2:
             asked.add(reason)
             manager.windows or manager.open_window()
-        if not manager.follower.opened and not manager.follower.launched and manager.updates.progress is None:
+        unlinked = manager.follower.state in ("restart", "failed")
+        shown = unlinked and (shown or manager.windows > 0)
+        waits = not manager.follower.opened and not manager.follower.launched
+        if (waits or shown) and manager.updates.progress is None:
             closed = closed + 1 if manager.seen_window and not manager.windows else 0  # a reload closes it for a moment
             if closed > 8:
                 return
@@ -216,9 +219,10 @@ def stop_open_one():
 
 def for_installer(words):
     """What the installer asks. Returns whether it asked something."""
-    if "--quit" in words or "--uninstall" in words:
-        stop_open_one()
+    if any(w in words for w in ("--quit", "--uninstall", "--icon")):
+        stop_open_one()  # also a single .exe, because that would write over the settings
     if "--icon" in words:
+        base.CONFIG.update(base.load_config())
         base.CONFIG["stremio_icon"] = words[words.index("--icon") + 1] == "on"
         base.save_config()
         if base.CONFIG["stremio_icon"]:

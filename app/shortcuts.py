@@ -110,11 +110,20 @@ def pinned():
     return any(is_stremio(target) for _, target, _ in all_in([taskbar()]))
 
 
+def each(places, work):
+    """Do this with every shortcut that has to do with Stremio. One that is busy doesn't stop the rest."""
+    for path, target, icon in list(all_in(places)):
+        try:
+            work(path, target, icon)
+        except OSError as e:
+            base.log("could not change a shortcut of Stremio:", base.describe(e))
+
+
 def change(program):
     """Let Stremio's shortcuts open this program. Also after an update of Stremio, which makes them new."""
-    for path, target, _ in list(all_in(folders())):
+    def one(path, target, _icon):
         if not is_stremio(target):
-            continue
+            return
         base.CONFIG["shortcuts"] = {**base.CONFIG.get("shortcuts", {}), str(path): base64.b64encode(path.read_bytes()).decode()}
         base.CONFIG["stremio_exe"] = str(target)
         base.save_config()  # first, so that it can always be put back
@@ -123,15 +132,17 @@ def change(program):
                 link.icon = target
             link.target = program
             link.save()
+    each(folders(), one)
 
 
 def put_back(program):
-    """Let them open Stremio again."""
+    """Let them open Stremio again. Also one on the taskbar, which was pinned there while it opened this program."""
     known = base.CONFIG.pop("shortcuts", {})
-    for path, target, icon in list(all_in(folders())):
+
+    def one(path, target, icon):
         old = known.get(str(path))
         if target != program or not (old or is_stremio(icon)):
-            continue  # it was changed by someone else, or it is the app's own
+            return  # it was changed by someone else, or it is the app's own
         if old:
             path.write_bytes(base64.b64decode(old))
         with opened(path) as link:
@@ -141,4 +152,5 @@ def put_back(program):
             if link.target != was:
                 link.target = was
                 link.save()
+    each([*folders(), taskbar()], one)
     base.save_config()

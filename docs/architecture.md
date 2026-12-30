@@ -118,7 +118,7 @@ Every start begins on this PC (`Follower.chosen`, which isn't saved), and nothin
 
 **The installer.** `installer.iss`, for Inno Setup. It installs for this user in `%LOCALAPPDATA%\Programs`. It asks the app itself to stop (`--quit`), to change Stremio's shortcuts or not (`--icon on` or `off`), and to put them back (`--uninstall`). These go through `main.for_installer`, only in the installed app.
 
-**Stremio's own icon.** `Manager.check_icon` looks at the shortcuts at the start and each time that Stremio opened, because its installer makes them new. `shortcuts.change` keeps the whole old file in the settings, so that `put_back` gives exactly that back. When the settings are gone, the picture of the shortcut still says where Stremio is. A pinned icon on the taskbar is left alone: Windows guards those.
+**Stremio's own icon.** `Manager.check_icon` looks at the shortcuts at the start and each time that Stremio opened, because its installer makes them new. `shortcuts.change` keeps the whole old file in the settings, so that `put_back` gives exactly that back. When the settings are gone, the picture of the shortcut still says where Stremio is. A pinned icon on the taskbar isn't changed, because Windows guards those. Only one that opens this app is put back.
 
 **Controls inside Stremio.** `Manager.panel` says what they show, `Follower.panel_loop` sends it when it changes, and `panel.js` draws it in two layers with styles of their own. The switch is placed left of the last buttons of Stremio's bar, measured every 150 ms. The screen in the player sits between the video layer and Stremio's bars. A button only sends one of the words in `SAYS`. If there is no place for them, `Follower.panel` is false: our window opens, and has the switch.
 

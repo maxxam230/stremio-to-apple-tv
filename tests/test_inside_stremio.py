@@ -1,11 +1,13 @@
 """The controls inside Stremio's page, and closing together with Stremio."""
 from stage import FromStremio, OnStage, until  # first: it locks the network and the settings file
+import asyncio
 import json
 import time
 import unittest
 from unittest import mock
 
 import base
+import main
 import stremio
 import window
 from follow import understood
@@ -162,6 +164,19 @@ class Closing(FromStremio):
         await s.follower.look()
         s.follower.away -= 6
         self.assertTrue(s.manager.finished())
+
+    async def test_our_window_closes_while_stremio_is_not_linked(self):
+        for state, stops in (("restart", True), ("failed", True), ("on", False), ("unsupported", False)):
+            with self.subTest(state=state):
+                s = await self.linked(["stremio"])
+                s.follower.on, s.follower.state = state == "on", state
+                s.manager.windows, s.manager.seen_window = 1, True
+                waiting = asyncio.create_task(main.until_closed(s.manager))
+                await asyncio.sleep(0.7)
+                s.manager.windows = 0
+                done, _ = await asyncio.wait({waiting}, timeout=6.5)
+                waiting.cancel()
+                self.assertEqual(bool(done), stops)
 
     async def test_our_window_stays_away_while_it_closes(self):
         s = await self.linked([])

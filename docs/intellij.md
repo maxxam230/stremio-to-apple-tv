@@ -24,10 +24,10 @@ At the top right, choose one and press the green arrow:
 | --- | --- |
 | **Start the app** | Runs the app from the code. Close "Stremio to Apple TV.exe" first, otherwise its window comes up instead. It uses the same settings file, so your Apple TVs are already there. |
 | **All tests** | Runs every automatic test. Needs no Apple TV and no Stremio. |
-| **Build the exe** | Makes `dist\Stremio to Apple TV.exe` and the zip. Windows only. |
+| **Build the exe** | Makes the .exe, the zip and the installer in `dist`. Windows only, and it needs [Inno Setup 6](https://jrsoftware.org/isdl.php). |
 
 Run from the code, the app never offers to install an update: there is no .exe to replace.
 
 ## Where to look first
 
-`app/main.py` is where it starts. [architecture.md](architecture.md) describes every file and feature, and [plan-1.3.0.md](plan-1.3.0.md) is the proposal for what comes next.
+`app/main.py` is where it starts. [architecture.md](architecture.md) describes every file and feature, and [where-to-change.md](where-to-change.md) says which file to open for which change.

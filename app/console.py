@@ -8,6 +8,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+import psutil
+
 import base
 
 
@@ -31,7 +33,8 @@ class Console:
 
     def stop(self):
         if self.process and self.process.poll() is None:
-            self.process.terminate()
+            for process in [*psutil.Process(self.process.pid).children(), self.process]:  # the single .exe is two of them
+                process.terminate()
         self.process = None
 
 

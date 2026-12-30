@@ -9,6 +9,7 @@ from pathlib import Path
 
 import psutil
 
+import base
 import desktop
 
 SERVER = "http://127.0.0.1:11470"  # Stremio's own server, which runs next to it
@@ -53,6 +54,8 @@ def installed():
         if os.environ.get(place):
             folder = Path(os.environ[place]) / ("Programs" if place == "LOCALAPPDATA" else "") / "Stremio"
             places += [folder / name for name in APP_NAMES]
+    if base.CONFIG.get("stremio_exe"):
+        places.append(Path(base.CONFIG["stremio_exe"]))  # where its own shortcut said that it is
     return next((p for p in places if p.name.lower() in APP_NAMES and p.exists()), None)
 
 

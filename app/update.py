@@ -129,8 +129,11 @@ def restart(program, *words, sha256=""):
     """Start this version of the program, or its installer. An installer is checked once more, right before it starts."""
     if sha256 and hashlib.sha256(Path(program).read_bytes()).hexdigest() != sha256:
         raise RuntimeError("the installer was changed after it was downloaded")
-    # The first setting tells PyInstaller that this is a new start, not a part of the running program.
-    subprocess.Popen([str(program), *(words if sha256 else ["--updated"])], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, close_fds=True)
+    # The setting tells PyInstaller that this is a new start, not a part of the running program.
+    try:
+        subprocess.Popen([str(program), *(words if sha256 else ["--updated"])], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}, close_fds=True)
+    except OSError as e:
+        raise RuntimeError(f"Windows did not start it ({base.describe(e)})")
 
 
 def program():
@@ -240,11 +243,11 @@ class Updates:
                 log("starting the installer of", wanted["version"])
                 return await self.start(to, *(() if setup else QUIET), sha256=wanted["sha256"])
             new = swap(exe)
+            log(f"updated to {wanted['version']}, starting it")
+            await self.start(new)
         except PermissionError:
             self.progress = None
             raise RuntimeError("Windows does not let the app change its own folder. Move the app to another folder, such as Documents")
         except BaseException:
             self.progress = None
             raise
-        log(f"updated to {wanted['version']}, starting it")
-        await self.start(new)

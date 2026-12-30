@@ -55,7 +55,7 @@ class Manager:
         self.windows, self.seen_window = 0, False
         self.open_window = lambda: None  # main puts the real one here
         self.on_network, self.joining = asyncio.Event(), asyncio.Lock()
-        self.began, self.closing, self.quitting = time.monotonic(), False, False
+        self.began, self.closing, self.quitting, self.released = time.monotonic(), False, False, False
         self.pinned = False  # whether Stremio is pinned to the taskbar, where its shortcut can't be changed
         self.console = Console()
         self.found = {}  # identifier -> device, from the last search
@@ -102,10 +102,10 @@ class Manager:
         base.save_config()
 
     async def restart(self, program, *words, sha256=""):
-        """Go on as this newer version, or let its installer do that. Only an installer that asks questions takes long, so
-        then VLC closes."""
-        await self.release(home=bool(sha256) and not words)
+        """Go on as this newer version, or let its installer do that. It starts first, and waits for this one to stop. When
+        it can't start, this one just goes on."""
         update.restart(program, *words, sha256=sha256)
+        await self.release(again=not sha256 or bool(words))
         asyncio.get_running_loop().call_later(0.5, os._exit, 0)
 
     async def keep_ready(self):
@@ -177,7 +177,7 @@ class Manager:
 
     async def quit(self):
         """The installer wants to replace or remove this app."""
-        self.quitting = True
+        self.quitting = not self.released  # otherwise it is stopping already
 
     def finished(self):
         """Whether Stremio was closed. Then everything closes."""
@@ -367,17 +367,18 @@ class Manager:
             ready = await player.prepare()
             player.log("ready" if ready else "VLC can't be reached yet")
 
-    async def release(self, home=True):
-        """The app closes, or restarts for an update. Then VLC stays open."""
-        self.closing = home
+    async def release(self, again=False):
+        """The app closes. For an update it opens again, and then our window waits for that."""
+        self.closing, self.released = not again, True
+        self.console.stop()  # it is this same program, and an installer has to replace that
         await self.follower.release()
-        await self.leave_tvs(home)
+        await self.leave_tvs()
 
-    async def leave_tvs(self, home=True):
+    async def leave_tvs(self):
         """Close our video and VLC everywhere, except where someone uses something else."""
         async def leave(player):
             try:
-                await asyncio.wait_for(player.leave(home), 6)
+                await asyncio.wait_for(player.leave(), 6)
             except Exception as e:
                 player.log("could not close VLC:", describe(e))
         await asyncio.gather(*(leave(p) for p in self.players))

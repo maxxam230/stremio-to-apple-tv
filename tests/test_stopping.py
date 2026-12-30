@@ -3,6 +3,7 @@ from stage import FromStremio, OnStage, until  # first: it locks the network and
 import asyncio
 import time
 import unittest
+from unittest import mock
 
 import base
 import links
@@ -86,11 +87,14 @@ class StaysOpen(OnStage):
         self.assertEqual([v for w, v in s.vlc.log if w == "button"], ["menu", "home"])
         self.assertFalse(s.said["on"])
 
-    async def test_an_update_leaves_vlc_open(self):
-        s = await self.playing()
-        await s.manager.release(home=False)
+    async def test_an_update_closes_vlc_too(self):
+        s = await self.playing()  # because the new version starts on this PC again
+        with mock.patch("update.restart"), mock.patch("os._exit"):
+            await s.manager.restart("x.exe")
+            await asyncio.sleep(0.6)
         self.assertIsNone(s.vlc.url)
-        self.assertEqual([v for w, v in s.vlc.log if w == "button"], ["menu"])
+        self.assertEqual([v for w, v in s.vlc.log if w == "button"], ["menu", "home"])
+        self.assertFalse(s.manager.closing)  # our window waits for the new version
 
     async def test_leaves_another_app_alone(self):
         s = await self.set()

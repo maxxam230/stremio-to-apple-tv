@@ -94,6 +94,8 @@ begin
     Sleep(250);
   end;
   Result := 'Close Stremio to Apple TV first, and try again.';
+  if IsUpdate then  // nobody sees that text, so the version that is there just opens again
+    Exec(App, '--updated', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
