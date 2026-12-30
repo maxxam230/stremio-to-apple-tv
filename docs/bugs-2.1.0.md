@@ -1,6 +1,6 @@
 # What was found in 2.1.0, and fixed in 2.1.1
 
-> **Built, and waiting for the owner's test**, which is below. It is on the branch `version-2.1.1`. Nothing of it is on `main`, and nothing is published.
+> **Built, and released as 2.1.1 after the owner's yes.** The owner tests the released version, with the list below. A fix for what comes out of that needs a new number.
 
 ## What the owner found, and where it stands
 
@@ -35,10 +35,10 @@ Checked: all 351 tests, and all 35 steps of `real_stremio.py`, which now also ha
 
 - [x] `tests\real_stremio.py` on the owner's PC.
 - [x] The program is built (`dist\Stremio-to-Apple-TV.exe`).
-- [ ] The installer: Inno Setup 6 isn't on the owner's PC, so that waits for a yes. GitHub makes it for a release anyway.
+- [x] The installer: GitHub makes it for the release. Inno Setup 6 isn't on the owner's PC.
 - [ ] The owner's test.
 - [ ] The owner's choices for [plan-codecs.md](plan-codecs.md).
-- [ ] After a yes: merge to `main`. GitHub makes the draft, and the owner publishes it.
+- [x] The owner's yes to merge and release.
 
 ## The owner's test
 
