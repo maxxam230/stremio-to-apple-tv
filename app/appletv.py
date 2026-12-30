@@ -75,6 +75,12 @@ class Remote:
     def connection_closed(self):
         self.atv = None
 
+    def drop(self):
+        """This connection is no good any more. The next command makes a new one."""
+        atv, self.atv = self.atv, None
+        if atv:
+            atv.close()
+
     async def use(self, command, again=True):
         """Do this with the connection. It may have gone stale, so by default try once more with a new one."""
         for last in (False, True) if again else (True,):
@@ -82,8 +88,7 @@ class Remote:
             try:
                 return await asyncio.wait_for(command(atv), self.PATIENCE)
             except Exception as e:
-                self.atv = None
-                atv.close()
+                self.drop()
                 if last:
                     raise Unreachable(f"{self.tv['name']} does not answer") from e
 

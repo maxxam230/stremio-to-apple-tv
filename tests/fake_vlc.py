@@ -32,6 +32,8 @@ class FakeVlc:
         self.media = False  # whether there has been a video since VLC opened. From then on it always answers.
         self.url, self.playing, self.at, self.stamp = None, False, 0, 0.0
         self.born = self.ended = 0.0
+        self.away = False  # the network doesn't reach it
+        self.dead = set()  # connections that look fine, but nothing gets through any more
         self.asks = 0  # seconds that the TV asks "Open in VLC?" before VLC gets a link
         self.ran_out = False  # the last video ended by itself. Then the next one has no picture.
         self.closing = None  # set while VLC closes its player screen
@@ -78,6 +80,11 @@ class FakeVlc:
         for ws in list(self.sockets):
             if ws._req.transport:
                 ws._req.transport.abort()
+
+    def lose(self):
+        """The PC falls asleep: its connections die, but nobody notices until a moment after something is sent."""
+        self.dead |= self.sockets
+        self.sockets.clear()
 
     def crash(self, why):
         self.log.append(("crash", why))
@@ -185,7 +192,7 @@ class FakeVlc:
                 await self.push(type="seekTo", currentTime=self.now(), media={"id": "x"})
 
     async def answer(self, request):
-        if not self.open:
+        if not self.open or self.away:
             request.transport.abort()
             return web.Response(status=500)
         if request.headers.get("Upgrade", "").lower() != "websocket":
@@ -195,6 +202,10 @@ class FakeVlc:
         self.sockets.add(ws)
         try:
             async for message in ws:
+                if ws in self.dead:
+                    self.log.append(("into nothing", json.loads(message.data)["type"]))
+                    asyncio.get_running_loop().call_later(0.5, request.transport and request.transport.abort)
+                    continue
                 await self.hear(json.loads(message.data))
         finally:
             self.sockets.discard(ws)
@@ -229,6 +240,9 @@ class FakeRemote:
 
     def __init__(self, vlc):
         self.vlc, self.reachable = vlc, True
+
+    def drop(self):
+        pass
 
     async def open(self, link):
         if not self.reachable:

@@ -122,6 +122,15 @@ class Stage:
     def film(self, name="one"):
         return f"{self.films}/{name}.mkv"
 
+    def sleeps(self, seconds=3600):
+        """The PC was asleep for so long, and wakes up now. Every clock jumped ahead, and the connections are dead."""
+        self.vlc.lose()
+        self.manager.looked -= seconds
+        self.follower.dropped -= seconds
+        self.player.arrived -= seconds
+        v = self.player.vlc
+        v.stamp, v.heard, v.sent = v.stamp - seconds, v.heard - seconds, {k: t - seconds for k, t in v.sent.items()}
+
     # -- the window ----------------------------------------------------------
     async def press(self, do, **more):
         """A button in the app's window."""
@@ -177,7 +186,7 @@ class Stage:
             elif ".info()" in code:
                 return json.dumps({"id": self.number, "chosen": True, "settled": self.subs is None, "subs": self.subs, "name": "A film"})
         self.follower.page.js, self.follower.on, self.follower.state = js, True, "on"
-        self.jobs += [asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop()), asyncio.create_task(self.follower.panel_loop())]
+        self.jobs += [asyncio.create_task(self.manager.watch_this_pc()), asyncio.create_task(self.follower.tell_loop()), asyncio.create_task(self.follower.info_loop()), asyncio.create_task(self.follower.panel_loop())]
 
     async def stremio(self, type, **more):
         await self.follower.hear({"type": type, **more})

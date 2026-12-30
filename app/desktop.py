@@ -2,6 +2,14 @@
 import sys
 
 
+def stay_awake(on):
+    """Keep Windows from putting this PC to sleep by itself, or not any more. The screen may still go off, and closing the
+    lid still works. It only holds for the thread that asks, and ends with it."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))  # ES_CONTINUOUS, ES_SYSTEM_REQUIRED
+
+
 def bring_to_front(right):
     """Show the first visible window for which right(title, process id) is true. Returns False when there is none."""
     if sys.platform != "win32":

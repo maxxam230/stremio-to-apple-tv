@@ -192,8 +192,13 @@
   tv.move = () => {
     tv.state({ on: true, id: null });
     if (tv.pc) begin(from(tv.pc, tv.pcTime));
+    else if (tv.load) begin(from(tv.load.raw, (tv.last['time-pos'] ?? tv.load.start / 1000)));  // the app lost it
     return !!tv.load;
   };
+
+  // The video that Stremio has for the TV, and where it is by now. For when the app lost it.
+  tv.now = () => tv.load && JSON.stringify({ type: 'load', id: tv.load.id, url: tv.load.url, audio: tv.last.aid ?? null,
+    start: tv.last['time-pos'] == null ? tv.load.start : tv.last['time-pos'] * 1000 });
 
   // Stremio's player keeps the chosen subtitles in its React state.
   const videoState = () => {

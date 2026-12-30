@@ -48,6 +48,7 @@ class Controls:
         """Do this on the given Apple TV, or else on the one that plays. The source is laptop, phone or stremio (by itself).
         Who is only for the log."""
         check(command, value)
+        self.manager.notice_sleep()  # before anything goes into a connection that is dead
         if command in CLASHES:
             if source == "laptop":
                 self.took_over()

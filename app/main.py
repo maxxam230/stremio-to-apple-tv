@@ -45,7 +45,7 @@ async def serve():
         await web.TCPSite(runner, "127.0.0.1", base.PORT).start()
         if "--debug" in sys.argv or base.CONFIG.get("console"):
             manager.console.start()
-        keep = [opening, *map(asyncio.create_task, (offer_cast(manager), manager.follower.run(), manager.keep_ready(), manager.updates.watch(), keep_icon(manager)))]
+        keep = [opening, *map(asyncio.create_task, (offer_cast(manager), manager.follower.run(), manager.keep_ready(), manager.watch_this_pc(), manager.updates.watch(), keep_icon(manager)))]
 
         async def join_network():
             await web.TCPSite(runner, "0.0.0.0", base.PORT).start()  # next to the one for this PC

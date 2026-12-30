@@ -59,6 +59,17 @@ assert.strictEqual(sent[0][1][0], 'loadfile', 'the app is gone');
 Date.now = now;
 tv.pc = null; tv.load = null;
 assert.strictEqual(tv.move(), false, 'nothing plays on the PC');
+
+// The app lost the video, but Stremio still has it.
+plays({});
+send('mpv-set-prop', 'aid', 2);
+assert.deepStrictEqual(JSON.parse(tv.now()), { type: 'load', id: tv.load.id, url: 'http://127.0.0.1/film.mkv', audio: null, start: 90000 }, 'where it is now, and not where it began');
+const lost = tv.load.id;
+assert.ok(tv.move());
+assert.ok(tv.load.id > lost && tv.load.start === 90000, 'picking a TV sends it again');
+send('mpv-command', 'stop');
+assert.strictEqual(tv.now(), null);
+
 plays({});
 tv.state({ on: false });
 send('mpv-set-prop', 'pause', false);
