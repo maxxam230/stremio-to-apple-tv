@@ -22,9 +22,9 @@ def send(name):
     return answer
 
 
-def pages(at, page):
+def pages(at, page, *more):
     """The routes of a page itself, below the given address. The window and the phone each have their own, and share the rest."""
-    return [web.get(at, send(page + ".html")), *(web.get(at + name, send(name)) for name in ("shared.css", page + ".css", "icons.js", "shared.js", page + ".js"))]
+    return [web.get(at, send(page + ".html")), *(web.get(at + name, send(name)) for name in ("shared.css", page + ".css", "icons.js", "shared.js", *more, page + ".js"))]
 
 
 async def begin(request):

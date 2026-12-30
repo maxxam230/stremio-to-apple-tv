@@ -1,0 +1,313 @@
+// The film on the phone itself. The PC says what should play (the task), and follow() makes that true. Whatever someone does
+// with the phone's own buttons goes to the PC as a normal command, so that Stremio, the window and the phone agree.
+// phone.js uses this through `watch`.
+const watch = (() => {
+  const video = $('video'),
+    app = document.querySelector('.app'),
+    page = Math.random().toString(36).slice(2), // each open page has its own word, so that only the newest one plays
+    remember = (name, value) => {
+      try {
+        if (value === undefined) return localStorage.getItem(name) || '';
+        localStorage.setItem(name, value);
+      } catch {
+        return ''; // a private window
+      }
+    };
+  let task = null,
+    command = () => Promise.resolve(),
+    number = 0, // of the film that the element has
+    jumped = 0,
+    start = null, // where it has to begin, until the element knows its length
+    blocked = false, // the browser wants a tap first
+    failed = false,
+    pausing = false, // we paused it ourselves
+    hold = 0, // until then, someone's own tap counts more than the task, because the PC may not know it yet
+    empty = 0; // since when it plays without a picture
+
+  // -- what this phone can play ---------------------------------------------------
+  const plays = (type) => !!video.canPlayType(type),
+    apple = typeof video.webkitEnterFullscreen === 'function' && !window.chrome;
+  const can = [
+    ['hevc', plays('video/mp4; codecs="hvc1.1.6.L150.B0"')],
+    ['vp9', !apple && plays('video/mp4; codecs="vp09.00.10.08"')],
+    ['ac3', plays('audio/mp4; codecs="ac-3"')],
+    ['eac3', plays('audio/mp4; codecs="ec-3"')],
+  ]
+    .filter(([, yes]) => yes)
+    .map(([name]) => name);
+
+  // -- telling the PC -------------------------------------------------------------
+  function state() {
+    if (!task) return '';
+    if (failed) return 'failed';
+    if (blocked) return 'tap';
+    if (video.ended) return 'ended';
+    if (start !== null) return 'loading';
+    if (video.paused) return 'paused';
+    return video.seeking || video.readyState < 3 ? 'loading' : 'playing';
+  }
+  let told = 0;
+  const say = () => {
+    told = Date.now();
+    const time = start !== null ? start : Math.round((video.currentTime || 0) * 1000);
+    return post('playing', { page, number: task ? number : 0, state: state(), time, jump: jumped, best: watch.best, can }).catch(() => {});
+  };
+  setInterval(() => {
+    // Sound without a picture is no film. Then the PC makes the picture in another way.
+    const dark = task && !video.paused && video.readyState > 2 && !video.videoWidth;
+    empty = dark ? empty || Date.now() : 0;
+    if (empty && Date.now() - empty > 3000 && !failed) failed = true;
+    if (Date.now() - told > (task && !video.paused ? 900 : 3900)) say();
+  }, 500);
+
+  // -- making the task true ---------------------------------------------------------
+  function load(t) {
+    number = t.number;
+    jumped = t.jump.number;
+    start = jumped ? t.jump.to : t.at;
+    blocked = failed = false;
+    empty = hold = 0;
+    pausing = true; // another film pauses the element
+    video.src = t.video;
+    video.load();
+    captions('');
+  }
+  function begin() {
+    if (start === null) return;
+    if (start > 1000) video.currentTime = start / 1000;
+    start = null;
+    say();
+  }
+  // Always the same element: a phone only lets one play by itself that was tapped before.
+  function captions(address) {
+    if (captions.now === address) return;
+    captions.now = address;
+    video.querySelectorAll('track').forEach((t) => t.remove());
+    if (!address) return;
+    const track = el('track', '', { kind: 'subtitles', label: 'Stremio', src: address, default: true });
+    video.append(track);
+    track.track.mode = 'showing';
+  }
+  function play() {
+    const now = number;
+    pausing = false;
+    const answer = video.play();
+    if (!answer) return;
+    answer.then(
+      () => {
+        if (blocked) {
+          blocked = false;
+          say();
+        }
+      },
+      (e) => {
+        if (e.name !== 'NotAllowedError' || now !== number) return; // replaced by another film, or by a pause
+        blocked = true;
+        say();
+        show();
+      },
+    );
+  }
+  function pause() {
+    pausing = true;
+    video.pause();
+  }
+  function stop() {
+    if (number) {
+      pause();
+      captions('');
+      video.removeAttribute('src');
+      video.load();
+    }
+    number = 0;
+    start = null;
+    blocked = failed = false;
+    leaveLater();
+  }
+  function follow(next) {
+    task = next && next.page === page ? next : null;
+    app.classList.toggle('watching', !!task);
+    if (!task) return stop();
+    clearTimeout(leaving);
+    if (task.number !== number) load(task);
+    captions(task.subs);
+    if (task.jump.number > jumped) {
+      jumped = task.jump.number;
+      if (start !== null) start = task.jump.to;
+      else video.currentTime = task.jump.to / 1000;
+      say();
+    }
+    if (video.paused === task.paused) hold = 0;
+    if (Date.now() > hold && !failed) {
+      if (task.paused && !video.paused) pause();
+      if (!task.paused && video.paused && !blocked && !video.ended && !document.hidden) play();
+    }
+    show();
+  }
+  function show() {
+    $('tap').hidden = !blocked;
+    $('wait').hidden = !task || blocked || task.paused || state() !== 'loading';
+  }
+
+  // -- what someone does with the phone's own buttons ----------------------------------
+  const person = (does) => {
+    hold = Date.now() + 3000;
+    command({ do: does }).then(() => {
+      if (hold) hold = Math.min(hold, Date.now() + 1000);
+    });
+  };
+  video.addEventListener('loadedmetadata', begin);
+  video.addEventListener('pause', () => {
+    // At the end it pauses too, and a phone that locks pauses it as well. Then the film waits, just like after a tap.
+    if (task && !pausing && !video.ended && start === null && !task.paused) person('pause');
+    pausing = false;
+    say();
+  });
+  video.addEventListener('play', () => {
+    pausing = false;
+    if (task && task.paused && start === null) person('play');
+  });
+  for (const kind of ['playing', 'waiting', 'seeking', 'seeked', 'ended'])
+    video.addEventListener(kind, () => {
+      say();
+      show();
+    });
+  video.addEventListener('error', () => {
+    if (!task || !video.getAttribute('src')) return;
+    failed = true;
+    say();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return say();
+    // It was locked. If nobody could tell the PC that the film stopped, do that now, or it would jump into play.
+    if (task && !task.paused && video.paused && start === null && !video.ended) person('pause');
+    say();
+  });
+  addEventListener('pagehide', () => {
+    const last = { page, number: 0, state: '', time: 0, jump: 0, best: false, can: [], bye: true };
+    navigator.sendBeacon('playing', JSON.stringify(last));
+  });
+  addEventListener('pageshow', () => say());
+
+  // -- full screen, and the small window --------------------------------------------------
+  let leaving = 0;
+  const full = () => document.fullscreenElement === app || !!video.webkitDisplayingFullscreen;
+  const leave = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else if (video.webkitDisplayingFullscreen) video.webkitExitFullscreen();
+  };
+  // The next episode follows a moment after the last one, and stays in full screen.
+  const leaveLater = () => {
+    clearTimeout(leaving);
+    leaving = setTimeout(() => !task && leave(), 8000);
+  };
+  function enter() {
+    // An iPhone only knows full screen for the film itself, with Apple's own buttons.
+    if (app.requestFullscreen) app.requestFullscreen({ navigationUI: 'hide' }).then(turn, () => {});
+    else if (video.webkitEnterFullscreen && video.readyState > 0) video.webkitEnterFullscreen();
+    else if (video.webkitEnterFullscreen) video.addEventListener('loadedmetadata', () => video.webkitEnterFullscreen(), { once: true });
+  }
+  const turn = () => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {});
+  document.addEventListener('fullscreenchange', () => {
+    app.classList.toggle('full', full());
+    $('full').innerHTML = full() ? ICONS.leaveFullScreen : ICONS.fullScreen;
+    wake();
+  });
+  const small = document.pictureInPictureEnabled || (video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture'));
+  $('small').hidden = !small;
+  $('small').innerHTML = ICONS.small;
+  $('full').innerHTML = ICONS.fullScreen;
+  $('small').onclick = () => {
+    if (document.pictureInPictureElement) document.exitPictureInPicture();
+    else if (video.requestPictureInPicture) video.requestPictureInPicture().catch(() => {});
+    else video.webkitSetPresentationMode(video.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+  };
+  $('full').onclick = () => (full() ? leave() : enter());
+  // In full screen the buttons go away after 3 seconds, and come back with a tap.
+  let quiet = 0;
+  function wake() {
+    app.classList.remove('quiet');
+    clearTimeout(quiet);
+    quiet = setTimeout(() => app.classList.toggle('quiet', !!task && !video.paused && !sheet), 3000);
+  }
+
+  // One tap shows or hides the buttons, two at the side skip 10 seconds.
+  let tapped = 0,
+    once = 0;
+  $('film').onclick = (e) => {
+    if (e.target.closest('button')) return;
+    const area = $('film').getBoundingClientRect(),
+      part = (e.clientX - area.left) / area.width,
+      side = part < 0.35 ? -1 : part > 0.65 ? 1 : 0;
+    clearTimeout(once);
+    if (side && Date.now() - tapped < 350) {
+      command({ do: 'skip', by: side * 10000 });
+      const mark = $(side < 0 ? 'ten-back' : 'ten-on');
+      mark.classList.remove('now');
+      void mark.offsetWidth; // so that it plays again
+      mark.classList.add('now');
+      tapped = Date.now();
+      return wake();
+    }
+    tapped = Date.now();
+    once = setTimeout(() => (app.classList.contains('quiet') ? wake() : full() && app.classList.add('quiet')), 350);
+  };
+  app.addEventListener('pointerdown', (e) => e.target.closest('button, input') && wake());
+
+  // This tap is what the browser waited for.
+  const tap = () => {
+    blocked = false;
+    show();
+    play();
+    enter();
+  };
+  $('tap').onclick = () => {
+    tap();
+    if (task && task.paused) person('play');
+  };
+
+  // The phone's lock screen and headphones
+  function name(info, picture) {
+    if (!navigator.mediaSession || !window.MediaMetadata) return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: info.name || '', artist: numberOf(info), artwork: picture ? [{ src: new URL(picture, location.href).href }] : [] });
+  }
+  if (navigator.mediaSession)
+    for (const [kind, by] of [['seekbackward', -10000], ['seekforward', 10000]])
+      try {
+        navigator.mediaSession.setActionHandler(kind, () => command({ do: 'skip', by }));
+      } catch {
+        /* this browser doesn't have that button */
+      }
+
+  const size = (value) => {
+    if (value) remember('subtitles', value);
+    const now = value || remember('subtitles') || 'normal';
+    $('film').dataset.size = now;
+    return now;
+  };
+  size();
+
+  return {
+    page,
+    best: remember('picture') === 'best',
+    follow,
+    name,
+    size,
+    say,
+    is: () => !!task,
+    /** Someone picked this phone with a tap. Use it to unlock the element, and for full screen when a film is coming. */
+    unlock(coming) {
+      const answer = video.play();
+      if (answer) answer.catch(() => {});
+      if (coming) enter();
+    },
+    use(how) {
+      command = how;
+    },
+    picture(best) {
+      this.best = best;
+      remember('picture', best ? 'best' : 'smooth');
+      say();
+    },
+  };
+})();

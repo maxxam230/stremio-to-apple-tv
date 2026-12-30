@@ -1,4 +1,4 @@
-// The page of a phone: what plays on the TV, and the buttons for it.
+// The page of a phone: what plays, and the buttons for it. The film itself, when this phone plays it, is in watch.js.
 {
   const clock = (ms) => {
     const t = Math.max(0, Math.floor(ms / 1000)),
@@ -31,12 +31,17 @@
   $('skip').innerHTML = ICONS.next;
   document.querySelector('#subs .ic').innerHTML = ICONS.subtitles;
   document.querySelector('#audio .ic').innerHTML = ICONS.audio;
-  document.querySelector('.go').innerHTML = ICONS.play;
+  document.querySelector('#quality .ic').innerHTML = ICONS.picture;
+  document.querySelector('.go').innerHTML = $('tap').firstElementChild.innerHTML = ICONS.play;
 
   let s = null,
     got = 0,
     dragging = false;
-  const control = (body) =>
+  const control = (body) => {
+    if (body.do === 'play' && watch.is()) watch.unlock(false); // the browser may have waited for a tap
+    return send(body);
+  };
+  const send = (body) =>
     post('controls/do', { ...body, tv: s && s.now && s.now.tv }).then(corrected, (e) => {
       corrected(e);
       flash(e.message);
@@ -48,6 +53,7 @@
     got = performance.now();
     tick();
   };
+  watch.use(send);
   let flashed = '',
     flashing = 0;
   const flash = (value) => {
@@ -86,12 +92,19 @@
     const n = s.now,
       info = (n && n.info) || {},
       m = s.message;
-    drawTvs(s, (id) => post('target', { id }).catch((e) => flash(e.message)));
+    drawTvs(s, (id) => {
+      if (id === s.own) watch.unlock(!!n && n.state !== 'stopped'); // now, because the browser only allows this during a tap
+      post('target', { id }).catch((e) => flash(e.message));
+    });
     $('tvs').hidden = !s.tvs.length;
     $('playing').hidden = !n;
     $('playing').style.display = n ? 'contents' : 'none';
     $('ready').hidden = !!n;
-    const art = n ? web(info.background) || web(info.poster) : '';
+    const art = n ? web(info.background) || web(info.poster) : '',
+      here = watch.is();
+    $('film').hidden = $('tools').hidden = $('quality').hidden = !here;
+    if (here && changed('name', [info.name, info.season, info.episode, art])) watch.name(info, art);
+    text('qualityName', watch.best ? 'Best' : 'Smooth');
     if (changed('art', [art, !!n])) {
       $('art').style.height = n ? '' : '620px';
       $('scene').innerHTML = scene('a', n ? DUSK : NIGHT);
@@ -116,10 +129,9 @@
       stopped = n.state === 'stopped';
     text('live', flashed || m.title);
     $('busy').hidden = !loading;
-    const title = info.name || 'A video in VLC',
-      number = info.season != null && info.episode != null ? 'Season ' + info.season + ', episode ' + info.episode : '';
+    const title = info.name || 'A video in VLC';
     text('title', title);
-    text('episode', [number, info.episodeTitle].filter(Boolean).join(': '));
+    text('episode', [numberOf(info), info.episodeTitle].filter(Boolean).join(': '));
     document.title = title + ' - Stremio to Apple TV';
     $('bar').max = n.duration || 1;
     $('bar').disabled = loading || !n.duration;
@@ -168,10 +180,12 @@
   let kind = 'subs';
   function options() {
     const c = s.now && s.now.choices;
-    if (!c) return openSheet('');
-    const chosen = kind === 'subs' ? c.sub : c.track;
+    if (!c || (kind === 'picture' && !watch.is())) return openSheet('');
+    const chosen = kind === 'subs' ? c.sub : kind === 'picture' ? (watch.best ? 'best' : 'smooth') : c.track;
     text('delay', (c.delay > 0 ? '+' : '') + (c.delay / 1000).toFixed(1) + ' s');
     $('sync').hidden = kind !== 'subs' || !c.sub;
+    $('size').hidden = $('sync').hidden || !watch.is();
+    document.querySelectorAll('#size button').forEach((b) => b.setAttribute('aria-pressed', b.value === watch.size()));
     if (!changed('options', [kind, chosen, c.subs, c.audio])) return;
     const count = {},
       own = navigator.language.slice(0, 2),
@@ -180,7 +194,12 @@
         return l === language(own) ? 0 : l === language('en') ? 1 : 2;
       };
     const rows =
-      kind === 'subs'
+      kind === 'picture'
+        ? [
+            ['smooth', 'Smooth', 'At most 1080p when the PC has to convert it'],
+            ['best', 'Best', 'Full quality, which can be hard work for the PC'],
+          ]
+        : kind === 'subs'
         ? [
             ['', 'Off', ''],
             ...[...c.subs]
@@ -192,13 +211,14 @@
               }),
           ]
         : c.audio.map((t) => [t.id, language(t.lang), t.title !== t.lang ? t.title : '']);
-    text('chooseTitle', kind === 'subs' ? 'Subtitles' : 'Audio');
+    text('chooseTitle', { subs: 'Subtitles', audio: 'Audio', picture: 'Picture' }[kind]);
     $('options').replaceChildren(
       ...rows.map(([id, name, note]) => {
         const b = el('button', [name, el('span', note)], {
           className: 'opt',
           onclick: () => {
-            control({ do: kind, value: id || null });
+            if (kind === 'picture') watch.picture(id === 'best');
+            else control({ do: kind, value: id || null });
             openSheet('');
           },
         });
@@ -246,6 +266,13 @@
   };
   $('subs').onclick = () => choose('subs');
   $('audio').onclick = () => choose('audio');
+  $('quality').onclick = () => choose('picture');
+  document.querySelectorAll('#size button').forEach((b) => {
+    b.onclick = () => {
+      watch.size(b.value);
+      options();
+    };
+  });
   const shift = (by) => () => {
     const c = s.now && s.now.choices;
     if (c) {
@@ -283,12 +310,13 @@
 
   let version = '',
     again = 0;
-  const start = () => connect(heard, failed);
+  const start = () => connect(heard, failed, watch.page);
   const heard = (status) => {
     if (version && version !== status.version) return location.reload(); // this page belongs to the version before
     version = status.version;
     s = status;
     got = performance.now();
+    watch.follow(s.task);
     if (!dragging) draw();
   };
   const failed = async () => {

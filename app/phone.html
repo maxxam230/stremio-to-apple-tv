@@ -21,8 +21,18 @@
         <div id="scene"></div>
         <img id="picture" alt="" hidden>
       </div>
+      <div class="film" id="film" hidden>
+        <video id="video" playsinline preload="auto"></video>
+        <i class="wait" id="wait" hidden></i>
+        <span class="ten" id="ten-back">−10</span><span class="ten on" id="ten-on">+10</span>
+        <button class="tap" id="tap" hidden><span></span>Tap to watch here</button>
+      </div>
       <div class="top">
         <div class="tvs" id="tvs"></div>
+        <div class="tools" id="tools" hidden>
+          <button id="small" aria-label="Small window" title="Small window"></button>
+          <button id="full" aria-label="Full screen" title="Full screen"></button>
+        </div>
       </div>
 
       <div class="ready" id="ready">
@@ -62,6 +72,10 @@
             <span class="ic"></span>
             <div><span>Audio</span><strong id="audioName"></strong></div>
           </button>
+          <button id="quality" hidden>
+            <span class="ic"></span>
+            <div><span>Picture</span><strong id="qualityName"></strong></div>
+          </button>
         </div>
         <button class="next" id="next">
           <div class="th" id="thumb"></div>
@@ -85,11 +99,20 @@
             <button id="later" aria-label="Subtitles later">+</button>
           </div>
         </div>
+        <div class="sync" id="size">
+          <strong>Size</strong>
+          <div>
+            <button value="small">Small</button>
+            <button value="normal">Normal</button>
+            <button value="large">Large</button>
+          </div>
+        </div>
       </div>
 
     </div>
     <script src="icons.js"></script>
     <script src="shared.js"></script>
+    <script src="watch.js"></script>
     <script src="phone.js"></script>
   </body>
 </html>

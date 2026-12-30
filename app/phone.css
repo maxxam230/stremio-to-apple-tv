@@ -482,3 +482,198 @@ h1 {
     animation: none;
   }
 }
+
+/* The film, when this phone plays it */
+.film {
+  position: relative;
+  margin-top: 12px;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.film video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.film[data-size='small'] video::cue {
+  font-size: 75%;
+}
+.film[data-size='large'] video::cue {
+  font-size: 140%;
+}
+.film .tap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 600;
+  background: #0009;
+}
+.tap span {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--ink);
+}
+.tap svg {
+  width: 38px;
+  height: 38px;
+  fill: currentColor;
+  stroke: none;
+}
+.wait {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 4px solid #ffffff40;
+  border-top-color: #fff;
+  animation: round 0.9s linear infinite;
+  pointer-events: none;
+}
+@keyframes round {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.ten {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+}
+.ten.on {
+  inset: 0 0 0 auto;
+}
+.ten.now {
+  animation: ten 0.7s;
+}
+@keyframes ten {
+  30% {
+    opacity: 1;
+    background: #ffffff26;
+  }
+}
+.tools {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--over);
+}
+.tools button {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+}
+.watching .art {
+  display: none;
+}
+.watching .what {
+  margin-top: 18px;
+}
+.watching h1 {
+  font-size: 28px;
+}
+.watching .bar {
+  margin-top: 26px;
+}
+.watching .pick {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.watching .pick .ic {
+  display: none;
+}
+#size button {
+  width: auto;
+  padding: 0 12px;
+  font-size: 15px;
+}
+#size button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+/* Full screen: the same buttons, over the film */
+.phone .app.full {
+  max-width: none;
+  background: #000;
+  justify-content: flex-end;
+}
+.full .film {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  aspect-ratio: auto;
+}
+.full .top {
+  position: absolute;
+  inset: env(safe-area-inset-top) 0 auto;
+}
+.full .tvs,
+.full .ep,
+.full .pick,
+.full .next {
+  display: none;
+}
+.full .tools {
+  margin-left: auto;
+}
+.full .what {
+  margin: 0;
+}
+.full::after {
+  content: '';
+  position: absolute;
+  inset: 40% 0 0;
+  background: linear-gradient(#0000, #000c);
+  pointer-events: none;
+}
+.full .what,
+.full .bar,
+.full .keys,
+.full .problem {
+  z-index: 1;
+  transition: opacity 0.2s;
+}
+.full .top {
+  z-index: 1;
+}
+.full.quiet .what,
+.full.quiet .bar,
+.full.quiet .keys,
+.full.quiet .top,
+.full.quiet::after {
+  opacity: 0;
+  pointer-events: none;
+}
+.full.quiet .bar input,
+.full.quiet .keys button,
+.full.quiet .top button {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wait,
+  .ten.now {
+    animation-duration: 3s;
+  }
+}

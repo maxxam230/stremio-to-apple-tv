@@ -84,7 +84,8 @@ if (window === window.top && window.__tv && !window.__panel) {
     menu.hidden = !on;
     main.setAttribute('aria-expanded', on);
   };
-  const main = button('switch', [drawing('tv'), label, dot], () => open(menu.hidden));
+  const kind = drawing('tv');
+  const main = button('switch', [kind, label, dot], () => open(menu.hidden));
   main.setAttribute('aria-haspopup', 'menu');
   menu.setAttribute('role', 'menu');
   open(false);
@@ -107,6 +108,7 @@ if (window === window.top && window.__tv && !window.__panel) {
       m = data.message,
       name = chosen ? chosen.name : 'This PC';
     label.textContent = name;
+    kind.innerHTML = ICONS[chosen && chosen.kind === 'phone' ? 'phone' : 'tv'];
     main.title = 'Play on: ' + name;
     main.classList.toggle('on', !!chosen);
     dot.hidden = !m.problem && !data.update;
@@ -119,8 +121,9 @@ if (window === window.top && window.__tv && !window.__panel) {
       b.setAttribute('role', 'menuitem');
       return b;
     };
-    const place = (id, words) => {
+    const place = (id, words, phone) => {
       const b = row(el('i', 'mark'), words, { type: 'choose', tv: id });
+      if (phone) b.append(drawing('phone'));
       b.setAttribute('role', 'menuitemradio');
       b.setAttribute('aria-checked', id === data.target);
       return b;
@@ -129,7 +132,7 @@ if (window === window.top && window.__tv && !window.__panel) {
     menu.replaceChildren(
       ...line,
       place('pc', 'This PC'),
-      ...data.tvs.map((t) => place(t.id, t.name)),
+      ...data.tvs.map((t) => place(t.id, t.name, t.kind === 'phone')),
       el('hr'),
       ...(data.again ? [row(drawing('forward'), 'No picture? Start again', { type: 'again' })] : []),
       row(data.update ? el('i', 'mark new') : drawing('settings'), data.update ? 'Apple TV settings: update ready' : 'Apple TV settings', { type: 'settings' }),
@@ -174,8 +177,7 @@ if (window === window.top && window.__tv && !window.__panel) {
       m = data.message;
     live.textContent = m.title;
     title.textContent = v.name || '';
-    const number = v.season != null && v.episode != null ? 'Season ' + v.season + ', episode ' + v.episode : '';
-    episode.textContent = [number, v.episodeTitle].filter(Boolean).join(': ');
+    episode.textContent = [numberOf(v), v.episodeTitle].filter(Boolean).join(': ');
     problem.textContent = m.text;
     problem.hidden = !m.text;
     const link = /^https?:/i.test(v.background || '') ? v.background : '';

@@ -25,7 +25,7 @@ const changed = (key, value) => {
   return true;
 };
 
-// The buttons to pick a TV or this PC
+// The buttons to pick a TV, a phone or this PC
 function drawTvs(s, choose) {
   if (!changed('tvs', [s.tvs, s.target])) return;
   const all = s.tvs.length ? [...s.tvs, { id: 'pc', name: 'This PC', vlc: null }] : [];
@@ -55,9 +55,9 @@ function openSheet(name, focus) {
 
 // Hear from the app what goes on
 let link = null;
-function connect(heard, failed) {
+function connect(heard, failed, page = '') {
   if (link) link.close();
-  link = new EventSource('window');
+  link = new EventSource('window' + (page && '?page=' + page));
   link.onmessage = (e) => heard(JSON.parse(e.data));
   link.onerror = failed;
 }
