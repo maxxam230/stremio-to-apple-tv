@@ -39,13 +39,13 @@ async def serve():
     async with media.new_session() as session:
         manager = Manager(session)
         manager.open_window = lambda: show_window() or open_window()
-        opening = asyncio.create_task(manager.follower.begin())  # first, because someone waits for it
+        opening = asyncio.create_task(manager.follower.begin("--updated" in sys.argv))  # first, because someone waits for it
         runner = web.AppRunner(make_app(manager), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", base.PORT).start()
         if "--debug" in sys.argv or base.CONFIG.get("console"):
             manager.console.start()
-        keep = [opening, *map(asyncio.create_task, (offer_cast(manager), manager.follower.run(), manager.keep_ready(), manager.updates.watch(), keep_icon(manager)))]
+        keep = [opening, *map(asyncio.create_task, (offer_cast(manager), manager.follower.run(), manager.keep_ready(), manager.watch_this_pc(), manager.updates.watch(), keep_icon(manager)))]
 
         async def join_network():
             await web.TCPSite(runner, "0.0.0.0", base.PORT).start()  # next to the one for this PC

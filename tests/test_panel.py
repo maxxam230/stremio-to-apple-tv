@@ -1,10 +1,8 @@
 """Runs panel.js in a hidden Edge, in a page that is built like Stremio's. Without Edge these are skipped."""
-import only_this_pc  # noqa: F401  first: it locks the network and the settings file
+from edge import EDGE, open_edge  # first: it locks the network and the settings file
 import asyncio
 import json
 import os
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,7 +11,6 @@ from aiohttp import web
 
 from page import Page
 
-EDGE = next((p for place in ("ProgramFiles(x86)", "ProgramFiles") if (p := Path(os.environ.get(place, "-")) / "Microsoft/Edge/Application/msedge.exe").exists()), None)
 # As in Stremio: a rule for every div, a bar with buttons at the end, and layers in the player
 PAGE = """<!DOCTYPE html><style>* { margin: 0 } div { overflow: hidden; position: relative } nav { height: 88px } .nav-bar-layer-x { position: absolute; inset: 0 0 auto }
 .player-container-x { height: 100vh } .video-layer-x { position: absolute; inset: 0 } .overlayHidden-x .nav-bar-layer-x { opacity: 0 } .button-container-x { position: absolute; right: 100px; top: 16px; width: 56px; height: 56px }</style>
@@ -36,8 +33,6 @@ VIDEO = {"name": "<img src=x onerror=said.push('hacked')>", "season": 1, "episod
 @unittest.skipUnless(EDGE, "needs Edge")
 class Panel(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(folder.cleanup)
         app = web.Application()
         app.router.add_get("/", self.page_text)
         runner = web.AppRunner(app)
@@ -46,21 +41,9 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         at = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}/"
-        edge = subprocess.Popen([str(EDGE), "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={folder.name}", "--no-first-run", "--disable-background-networking",
-                                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--window-size=1200,800", at], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(edge.wait, 10)
-        self.addCleanup(edge.terminate)
+        port = await open_edge(self, at)
         self.session = aiohttp.ClientSession()
         self.addAsyncCleanup(self.session.close)
-        known = Path(folder.name) / "DevToolsActivePort"
-        port = ""
-        for _ in range(200):
-            await asyncio.sleep(0.1)
-            try:
-                port = known.read_text().split()[0]
-                break
-            except (OSError, IndexError):
-                continue  # it isn't there yet, or Edge is still writing it
         os.environ["STREMIO_PAGE"] = at
         self.addCleanup(os.environ.pop, "STREMIO_PAGE")
         self.page = Page(self.session)

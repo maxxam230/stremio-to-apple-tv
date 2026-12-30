@@ -1,5 +1,7 @@
 # What went wrong in version 2.0.0, and the plan for 2.0.1
 
+> **2.0.1 was tried on the real Apple TV on 30 December 2026.** What that showed is in [bugs-2.0.1.md](bugs-2.0.1.md).
+
 > **For the agent that makes 2.0.1.** The owner tried 2.0.0 on the real Apple TV on 30 December 2026 and said yes to a plan for these fixes. The causes are found, and most fixes with their tests were ready in a patch, which is in the code now. **So don't research or redesign: apply, read, check, finish.** Never use the real Apple TV (rule 11), and never publish (rule 10).
 
 **What worked on the real Apple TV:** the installer, the first video, picking a TV, dragging the bar, another language, "This PC" and back, and closing Stremio.

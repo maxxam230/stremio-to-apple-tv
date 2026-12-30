@@ -22,9 +22,11 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | Loading ahead | `media.py`: `Source`, with `AHEAD` and `KEEP` | `test_app.py` | Ask for links with `media.fetch`. |
 | When VLC opens and closes | `Manager.warm_up`, `Manager.leave_tvs`, `Player.prepare`, `Player.leave` | `test_stopping.py`: `StaysOpen` | Rule 3 in `CLAUDE.md`. |
 | Closing one video before the next | `Player.close_video`, `Vlc.clear` | `test_switching.py`, `test_stopping.py`, `test_audio_and_subtitles.py`: `SlowToClose` | Read the traps in `CLAUDE.md` first. |
+| The end of a video | `Player.is_almost_over` and `finish`, called by `Follower.tell` | `test_stopping.py`: `TheEnd` | A video that runs out leaves the next one without a picture. |
+| What happens after this PC slept | `Manager.notice_sleep`, `Vlc.woke`, `Player.go_on`, `Follower.take_up` | `test_asleep.py` | Nothing opens or plays before someone presses play. |
 | What Stremio hears | `Follower.tell`, `Follower.length`, and `tv.state` in `bridge.js` | `bridge_test.js`, and by hand `real_stremio.py` | One length per video. |
 | How Stremio is found and opened | `stremio.py` | `real_stremio.py`, by hand | |
-| The connection with Stremio's page | `page.py` | `real_stremio.py`, by hand | The automatic tests don't cover it. |
+| The connection with Stremio's page | `page.py` | `test_page.py`, and by hand `real_stremio.py` | The scripts have to be there while the page is still blank, or it loads twice. |
 | The phone: pairing, and what it may see | `phone.py`: `Phones` | `test_app.py`: `Phone` | A phone never gets a link or the log. |
 | Who may open which address | `server.py`: `guard` | `test_checks.py`: `WhoAsks` | |
 | Which values a command may have | `controls.py`: `check`. From Stremio's page: `SAYS` in `follow.py`. | `test_checks.py` | |

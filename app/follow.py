@@ -12,6 +12,7 @@ from base import is_text, is_yes_or_no
 from links import Video, original
 from media import Refused
 from page import Page
+from vlc import happens
 
 
 def log(*parts):
@@ -60,12 +61,14 @@ class Follower:
         self.moving = False  # another Apple TV was chosen during a video
         self.halting = False  # and the one before still closes it
         self.launched, self.launching = 0.0, False
+        self.hurry = asyncio.Event()  # Stremio is opening, so look for its page right now
         self.opened = False  # Stremio was open since the app started, or since it was opened again
         self.away = 0.0  # since when it is closed
         self.hidden = 0.0  # since when its window is hidden, which closing does when it may stay next to the clock
         self.panel = True  # whether our controls have a place in its page
         self.linked_at = 0.0
         self.closing = False
+        self.taking = None  # the task that takes a video from Stremio's page
         self.poke = asyncio.Event()  # the TV did something, so tell Stremio now
         self.clear()
 
@@ -94,6 +97,7 @@ class Follower:
 
     async def choose(self, id, who="the laptop"):
         """Someone picked an Apple TV, a phone or this PC. A video that plays moves along, and goes on at the same spot."""
+        self.manager.notice_sleep()
         before, came = self.player, self.target
         if self.session and before and before is self.manager.player(id) and not self.halting:
             return  # it plays there already
@@ -103,10 +107,9 @@ class Follower:
         player = self.manager.player(id)
         log(player.name if player else "this PC", "picked on", who)
         if id == "pc":
-            plays = self.session is not None
             self.clear()
             try:  # Stremio first, because closing the video on the TV can take seconds
-                if plays and self.on:
+                if self.on:  # also when only Stremio's page still has a video
                     await self.page.js("window.__tv && window.__tv.state({on: false, here: true})")
             finally:
                 await self.manager.leave_screens()
@@ -139,10 +142,10 @@ class Follower:
             return False  # the page is just loading
 
     # -- the link with Stremio -------------------------------------------------
-    async def begin(self):
+    async def begin(self, updated=False):
         """The app starts, so Stremio opens. One that is already open only comes to the front when it can be linked.
-        Otherwise it would have to restart, and our window asks that first."""
-        if not await asyncio.to_thread(stremio.running):
+        Otherwise it would have to restart, and our window asks that first. After an update of this app it always restarts."""
+        if updated or not await asyncio.to_thread(stremio.running):
             try:
                 await self.launch()
             except (RuntimeError, OSError) as e:
@@ -160,6 +163,7 @@ class Follower:
         self.config["stremio_port"] = stremio.free_port()
         base.save_config()
         log("starting")
+        self.hurry.set()
         self.launching = True  # one that is open closes first, and that doesn't count
         try:
             await asyncio.to_thread(stremio.restart, exe, self.config["stremio_port"])
@@ -175,10 +179,10 @@ class Follower:
         """Connect to Stremio whenever it is open."""
         tries, looked = 0, 0.0
         while True:
-            # Stremio's page loads again once it is found. The sooner that is, the less of it is seen.
+            # Its page is blank for less than a tenth of a second. Whoever finds it then doesn't have to load it again.
             starting = self.is_starting()
             try:
-                page = await self.page.find(self.config.get("stremio_port"), 0.3 if starting else 2)
+                page = await self.page.find(self.config.get("stremio_port"), 0.1 if starting else 2, blank=starting)
                 if page:
                     await self.page.follow(page, self.set_up, self.hear)
                     tries = 0
@@ -194,11 +198,13 @@ class Follower:
                 except Exception as e:  # this has to go on, or Stremio is never linked again
                     log("could not see what it does:", base.describe(e))
             tries += 1
-            await asyncio.sleep(0.1 if starting else 1)
+            await happens(self.hurry, 0.02 if starting else 1)
+            self.hurry.clear()
 
     async def look(self):
         """Find out what Stremio does while there is no link."""
         open_now = await asyncio.to_thread(stremio.running)
+        self.manager.notice_sleep()  # a sleep is no lost link
         if open_now:
             self.opened, self.away = True, 0.0
         elif self.opened and not self.launching and (not self.away or await asyncio.to_thread(stremio.updating)):
@@ -221,6 +227,31 @@ class Follower:
         now = time.monotonic()
         return bool(self.hidden and self.on and now - self.hidden > 2 or self.away and now - self.away > 3)
 
+    def woke(self):
+        """This PC was asleep. The link gets its time again from now on."""
+        if self.dropped and not self.on:
+            self.dropped = time.monotonic()
+
+    async def on_page(self):
+        """The video that Stremio's page has for the TV, as it said it, but at the place where it is now. Or None."""
+        text = await self.page.js("window.__tv && window.__tv.load ? window.__tv.now() : null")
+        found = json.loads(text) if text else None
+        return found if found and understood(found) else None
+
+    async def take_up(self):
+        """This app has no video. When Stremio's page still has one, go on with that, but wait until someone presses play."""
+        if not self.taking or self.taking.done():
+            self.taking = asyncio.create_task(self._take_up())
+        await asyncio.wait({self.taking})
+
+    async def _take_up(self):
+        try:
+            found = await self.on_page()
+        except (RuntimeError, asyncio.TimeoutError, ConnectionError):
+            return  # the page is just loading
+        if found and not self.session:
+            await self.load(found, waits=True)
+
     async def let_go(self):
         """The video isn't Stremio's any more, so it closes on the TV."""
         player = self.player
@@ -233,19 +264,25 @@ class Follower:
         self.opened, self.away, self.linked_at = True, 0.0, time.monotonic()
         log("connected, what you play goes to the TV")
         s = self.session
-        text = await self.page.js("window.__tv && window.__tv.load ? (({id, url, start}) => JSON.stringify({type: 'load', id, url, start}))(window.__tv.load) : null") if s else None
-        now = json.loads(text) if text else None
-        if s and now and now["id"] != s.id:
+        if not s:
+            asyncio.create_task(self.take_up())  # Stremio has to hear from this app in the meantime
+            return
+        now = await self.on_page()
+        if now and now["id"] != s.id:
             await self.hear(now)  # the next video began while there was no link
-        elif s and not now:
+        elif not now:
             await self.let_go()
-        elif s and s.stage == "choosing":  # that was interrupted
+        elif s.stage == "choosing":  # that was interrupted
             self.show(s.at)
 
     async def set_up(self):
         """Runs for as long as there is a connection with the page."""
+        found = time.monotonic() - self.launched
         try:
-            if not await self.page.inject():
+            works = await self.page.inject()
+            if self.launched:
+                log(f"found its page after {found:.1f}s", "and loaded it again" if self.page.again else "and didn't have to load it again")
+            if not works:
                 self.state = "unsupported"
                 log("this version can't be followed, use the cast button")
                 return
@@ -272,6 +309,7 @@ class Follower:
         """Tell Stremio once what the TV does, and notice that a video began or ended."""
         if self.closing:
             return
+        self.manager.notice_sleep()  # otherwise the video seems to have gone on all that time, perhaps to its end
         s, p = self.session, self.player
         state = {"on": self.target_player() is not None, "id": s.id if s else None}
         if s and p:
@@ -280,6 +318,11 @@ class Follower:
                 s.at = p.place()
             if s.stage != "choosing" and does in ("playing", "paused"):
                 s.stage, s.at, self.moving = "playing", p.place(), False
+                p.connect_in_time()
+                if does == "playing" and p.is_almost_over():
+                    log("the video ended")
+                    s.stage, s.why, ended = "over", "ended", True
+                    p.finish()
             elif s.stage == "loading" and does == "stopped":
                 s.stage, self.moving = "over", False  # it could not start
             elif s.stage == "playing" and does == "stopped" and not p.stopping:
@@ -360,10 +403,14 @@ class Follower:
         """Something happened in Stremio's page."""
         if not understood(m):
             return log("its page said something that this app doesn't know")
-        kind, s, p = m["type"], self.session, self.player
+        kind = m["type"]
         if kind == "window":
             self.hidden = 0.0 if m["open"] else self.hidden or time.monotonic()
             return
+        self.manager.notice_sleep()
+        if not self.session and kind in ("pause", "seek", "skip"):
+            await self.take_up()
+        s, p = self.session, self.player
         # While Stremio still chooses, it also pauses and plays by itself.
         source = "stremio" if not s or s.stage == "choosing" else "laptop"
         try:
@@ -385,13 +432,8 @@ class Follower:
             elif kind == "volume":
                 await self.manager.controls.do("volume_up" if m["up"] else "volume_down")
             elif kind == "audio":
-                track = next((t for t in s.tracks or [] if t["id"] == m["track"]), None)
-                audio = "" if track is None or track["first"] else f"0:{track['index']}"
-                if audio != s.audio:
-                    s.audio = audio
-                    log("other audio track:", track["lang"] if track else "")
-                    if s.stage in ("loading", "playing"):
-                        self.show(p.place())
+                if self.hears(s, m["track"]) and s.stage in ("loading", "playing"):
+                    self.show(p.place())
             await self.tell()
         except Exception as e:
             log(f"{kind}:", base.describe(e))
@@ -408,8 +450,19 @@ class Follower:
         elif kind == "settings":
             self.manager.open_window()
 
-    async def load(self, m):
-        """Stremio starts a video. While it chooses subtitles and audio, VLC opens and the link is looked up."""
+    def hears(self, s, id):
+        """This audio track was chosen. Returns whether that is another one than before."""
+        track = next((t for t in s.tracks or [] if t["id"] == id), None)
+        audio = "" if track is None or track["first"] else f"0:{track['index']}"
+        if audio == s.audio:
+            return False
+        s.audio = audio
+        log("other audio track:", track["lang"] if track else "")
+        return True
+
+    async def load(self, m, waits=False):
+        """Stremio starts a video. While it chooses subtitles and audio, VLC opens and the link is looked up. One that waits
+        only does that once someone presses play."""
         player = self.target_player()
         if player is None:
             return
@@ -420,27 +473,40 @@ class Follower:
         self.session = s = Session(m["id"], original(m["url"]), m["start"])
         if old and old is not player:
             await old.halt()
+        if waits:
+            log("Stremio still has a video, so it waits for", player.name)
+            s.stage, s.why = "over", "tv"  # so the message has a button to go on
+            player.wait_at(s.at)
+            asyncio.create_task(self.probe(s))
+            await self.until_chosen(s)
+            self.hears(s, m.get("audio"))
+            return
         log("playing on", player.name)
-        began = time.monotonic()
         # Open VLC now, and use that time for Stremio to choose its subtitles.
         ready = asyncio.create_task(player.make_ready())
         asyncio.create_task(self.probe(s))
         asyncio.create_task(self.warm(player, s.video))
-        known = None
+        await self.until_chosen(s)
+        if self.session is not s or s.stage != "choosing":
+            return
+        await ready
+        if self.session is s and s.stage == "choosing":
+            self.show(s.at)
+
+    async def until_chosen(self, s):
+        """Wait until it is known which subtitles and audio track Stremio picks for this video, but not too long."""
+        began, stage, known = time.monotonic(), s.stage, None
         while time.monotonic() - began < 3.2:
             await asyncio.sleep(0.1)
-            if self.session is not s or s.stage != "choosing":
+            if self.session is not s or s.stage != stage:
                 return
             if s.tracks is not None and known is None:
                 known = time.monotonic()
                 await self.tell()
             # Stremio picks its audio track a moment after it hears which ones there are.
             audio_done = known and (len(s.tracks) < 2 or time.monotonic() - known > 0.5)
-            if audio_done and (self.subs[0] or self.latest.get("settled")):
+            if audio_done and (self.subs[0] or self.latest.get("settled") and not self.latest.get("subs")):
                 break
-        await ready
-        if self.session is s and s.stage == "choosing":
-            self.show(s.at)
 
     async def warm(self, player, video):
         """Find out where the link leads while Stremio is still choosing."""
@@ -498,6 +564,10 @@ class Follower:
         """Go on. A video that was stopped on the TV opens again."""
         s = self.session
         if s.stage == "over":
+            if self.taking and not self.taking.done():
+                await asyncio.wait({self.taking})  # its subtitles and audio track
+                if self.session is not s:
+                    return
             self.player.wish(False)
             self.show(s.at)  # it was stopped on the TV
         elif s.stage == "choosing":

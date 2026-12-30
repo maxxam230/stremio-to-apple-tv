@@ -32,7 +32,10 @@ class FakeVlc:
         self.media = False  # whether there has been a video since VLC opened. From then on it always answers.
         self.url, self.playing, self.at, self.stamp = None, False, 0, 0.0
         self.born = self.ended = 0.0
+        self.away = False  # the network doesn't reach it
+        self.dead = set()  # connections that look fine, but nothing gets through any more
         self.asks = 0  # seconds that the TV asks "Open in VLC?" before VLC gets a link
+        self.ran_out = False  # the last video ended by itself. Then the next one has no picture.
         self.closing = None  # set while VLC closes its player screen
         self.screen = True  # without it, a video has sound but no picture, and menu leaves VLC
 
@@ -73,10 +76,15 @@ class FakeVlc:
     # -- what happens on the TV ----------------------------------------------
     def quit(self):
         self.open, self.url, self.playing, self.media = False, None, False, False
-        self.closing, self.screen = None, True
+        self.closing, self.screen, self.ran_out = None, True, False
         for ws in list(self.sockets):
             if ws._req.transport:
                 ws._req.transport.abort()
+
+    def lose(self):
+        """The PC falls asleep: its connections die, but nobody notices until a moment after something is sent."""
+        self.dead |= self.sockets
+        self.sockets.clear()
 
     def crash(self, why):
         self.log.append(("crash", why))
@@ -118,7 +126,8 @@ class FakeVlc:
             return
         # VLC says "play" as soon as it starts opening a link, before it knows whether there is a picture.
         # This is also the only moment that it opens its screen, but not while the last one is still closing.
-        self.screen = not self.closing and time.monotonic() - self.ended >= self.CLOSES
+        self.screen = not self.closing and not self.ran_out and time.monotonic() - self.ended >= self.CLOSES
+        self.ran_out = False
         if not self.screen:
             self.log.append(("no picture", None))
         self.url = url
@@ -148,7 +157,7 @@ class FakeVlc:
         """A button on the TV remote."""
         self.log.append(("button", button))
         if button == "home":
-            self.front, self.closing, self.ended = False, None, 0.0  # tvOS puts VLC to sleep, and its screens are gone
+            self.front, self.closing, self.ended, self.ran_out = False, None, 0.0, False  # tvOS puts VLC to sleep, and its screens are gone
         elif button == "menu" and self.ignores:
             self.ignores -= 1
         elif button == "menu" and self.menu_works and self.open:  # after a crash, the TV is on its home screen
@@ -175,11 +184,15 @@ class FakeVlc:
     async def beat(self):
         while True:
             await asyncio.sleep(0.25)
-            if self.playing:
+            if self.playing and self.now() >= self.LENGTH:
+                self.log.append(("ran out", None))
+                await self.close()
+                self.ran_out = True
+            elif self.playing:
                 await self.push(type="seekTo", currentTime=self.now(), media={"id": "x"})
 
     async def answer(self, request):
-        if not self.open:
+        if not self.open or self.away:
             request.transport.abort()
             return web.Response(status=500)
         if request.headers.get("Upgrade", "").lower() != "websocket":
@@ -189,6 +202,10 @@ class FakeVlc:
         self.sockets.add(ws)
         try:
             async for message in ws:
+                if ws in self.dead:
+                    self.log.append(("into nothing", json.loads(message.data)["type"]))
+                    asyncio.get_running_loop().call_later(0.5, request.transport and request.transport.abort)
+                    continue
                 await self.hear(json.loads(message.data))
         finally:
             self.sockets.discard(ws)
@@ -220,9 +237,18 @@ class FakeVlc:
 class FakeRemote:
     """In place of appletv.Remote."""
     host, paired, atv, PATIENCE = HERE, True, None, 4
+    slow = 0  # seconds to make a new connection
 
     def __init__(self, vlc):
         self.vlc, self.reachable = vlc, True
+
+    def drop(self):
+        self.atv = None
+
+    async def connect(self):
+        if not self.atv:
+            await asyncio.sleep(self.slow)
+            self.atv = self
 
     async def open(self, link):
         if not self.reachable:
@@ -232,4 +258,5 @@ class FakeRemote:
             await self.vlc.link(link)
 
     async def press(self, button):
+        await self.connect()
         await self.vlc.press(button)

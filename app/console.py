@@ -12,6 +12,8 @@ import psutil
 
 import base
 
+TITLE = "Stremio to Apple TV: log"  # our own window is found by how its title ends, so this one has to end differently
+
 
 def new_lines(status, seen):
     """The lines that weren't printed yet."""
@@ -42,7 +44,7 @@ def follow(port):
     """Runs in the console itself, until the app stops."""
     import ctypes
     ctypes.windll.kernel32.AllocConsole()  # the .exe has none of its own
-    ctypes.windll.kernel32.SetConsoleTitleW("Log of Stremio to Apple TV")
+    ctypes.windll.kernel32.SetConsoleTitleW(TITLE)
     out = open("CONOUT$", "w", encoding="utf-8", errors="replace")
     ask, seen, missed = urllib.request.build_opener(urllib.request.ProxyHandler({})), 0, 0
     while missed < 5:

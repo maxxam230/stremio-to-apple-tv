@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import base
+import console
 import main
 import stremio
 import window
@@ -246,7 +247,7 @@ class Starting(OnStage):
                 s = await self.set()
                 s.follower.launched, done = time.monotonic() if launched else 0.0, []
 
-                async def find(*_):
+                async def find(*_, **_more):
                     done.append("find")
 
                 async def look():
@@ -258,6 +259,59 @@ class Starting(OnStage):
                 job.cancel()
                 self.assertIn(done.count("find"), finds)
                 self.assertIn(done.count("look"), looks)
+
+
+class FirstLook(OnStage):
+    async def test_opening_stremio_ends_the_wait(self):
+        """The app starts looking a moment before it opens Stremio. That may not cost a second."""
+        s = await self.set()
+        looks = []
+        s.patch(s.follower.page, "find", mock.AsyncMock(side_effect=lambda *_, blank=False: looks.append(blank)))
+        s.patch(stremio, "running", lambda: [])
+        s.patch(stremio, "installed", lambda: "x")
+        s.patch(stremio, "restart", lambda *_: None)
+        job = asyncio.create_task(s.follower.run())
+        await until(lambda: looks)
+        await asyncio.sleep(0.1)
+        await s.follower.launch()
+        await asyncio.sleep(0.4)
+        job.cancel()
+        self.assertGreater(sum(map(bool, looks)), 3)
+
+
+class AfterAnUpdate(OnStage):
+    """Then a Stremio that is open closes and opens again. Otherwise it stays."""
+
+    async def begins(self, updated):
+        s = await self.set()
+        f, self.restarts = s.follower, []
+        f.opened, open_now = True, ["stremio"]
+
+        def restart(_exe, port):
+            open_now.clear()  # it closes first
+            asyncio.run_coroutine_threadsafe(f.look(), loop).result(5)
+            self.closed_by_us = not f.away and not s.manager.finished()
+            self.restarts.append(port)
+            open_now.append("stremio")
+        loop = asyncio.get_running_loop()
+        s.patch(stremio, "running", lambda: list(open_now))
+        s.patch(stremio, "installed", lambda: "x")
+        s.patch(stremio, "restart", restart)
+        s.patch(stremio, "show", lambda: True)
+        s.patch(f.page, "find", mock.AsyncMock(return_value="ws"))
+        await f.begin(updated)
+        return s
+
+    async def test_it_opens_again(self):
+        s = await self.begins(True)
+        self.assertEqual(self.restarts, [base.CONFIG["stremio_port"]])
+        self.assertTrue(self.closed_by_us)  # nobody closed Stremio, so the app doesn't stop
+        await s.follower.look()
+        self.assertEqual((s.follower.state, s.manager.finished()), ("starting", False))
+
+    async def test_a_normal_start_leaves_it_open(self):
+        await self.begins(False)
+        self.assertEqual(self.restarts, [])
 
 
 class OurWindow(OnStage):
@@ -284,6 +338,13 @@ class OurWindow(OnStage):
             await s.follower.begin()
             await s.follower.look()
         self.assertEqual((s.follower.state, s.message["do"]), ("missing", "stremio"))
+
+    def test_the_console_is_not_the_window(self):
+        def shows(*titles):
+            with mock.patch("desktop.bring_to_front", lambda right: any(right(t, 1) for t in titles)):
+                return main.show_window()
+        self.assertFalse(shows(console.TITLE))
+        self.assertTrue(shows(console.TITLE, "Stremio to Apple TV"))
 
     async def test_opened_twice(self):
         s = await self.set()

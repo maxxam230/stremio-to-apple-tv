@@ -154,7 +154,7 @@ class PhonePlayer(Screen):
             task["subs"] = subs
             self.on_change()
 
-    async def close_video(self):
+    async def close_video(self, following=True):
         """The phone stops, and so does the converter."""
         if self.task:
             self.at, self.why = self.place(), self.why or "app"
@@ -211,7 +211,7 @@ class PhonePlayer(Screen):
         if m["state"] == "playing":
             self.changing = ""
         elif m["state"] == "ended":
-            self.finish("ended")
+            self.over("ended")
         elif m["state"] == "failed":
             self.failed()
         if m["state"] != before:
@@ -224,12 +224,22 @@ class PhonePlayer(Screen):
             self.heard = -99.0
             self.on_change()
 
-    def finish(self, why):
-        """The video is over."""
-        self.at, self.why, self.shown = self.length() if why == "ended" else self.place(), why, None
-        self.generation += 1
-        self.task["number"] = -1  # whatever the phone still says about it is too late
-        asyncio.create_task(self.close_video())
+    def over(self, why):
+        """The phone has no use for this video any more."""
+        self.at, self.why = self.length() if why == "ended" else self.place(), why
+        self.task = None  # whatever the phone still says about it is too late
+        self.finish()
+
+    def wait_at(self, ms):
+        """Stremio still has a video, and this phone shows where it will go on."""
+        self.at = self.at if self.task else ms
+
+    def woke(self, asleep):
+        """This PC was asleep. The phone can't have gone on for long, and now it waits for someone who presses play."""
+        if self.task:
+            self.said_at += asleep
+            self.wish(True)
+            self.on_change()
 
     def open_again(self):
         """The same video at the same place, made in another way. Whether it is paused stays as it was."""
@@ -244,5 +254,5 @@ class PhonePlayer(Screen):
             self.log("can't play it like this, so it gets the simplest kind")
             return self.open_again()
         self.log("can't play this video")
-        self.finish("app")
+        self.over("app")
         self.say("cannot")

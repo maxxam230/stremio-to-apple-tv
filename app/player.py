@@ -23,6 +23,8 @@ class Player(Screen):
 
     CONNECT = 12  # seconds for VLC to open
     TROUBLES = {**Screen.TROUBLES, Unreachable: "unreachable", RemoteOff: "remote-off", KeepsClosing: "keeps-closing"}
+    NEAR = 20_000  # milliseconds before its end, the remote has to be connected
+    ALMOST = 1500  # milliseconds before its end, a video closes. Long enough for the menu button to get there first.
 
     def __init__(self, session, tv):
         self.tv, self.remote = tv, Remote(tv)
@@ -44,6 +46,9 @@ class Player(Screen):
         self.opened = False  # whether this app opened VLC, so it also closes it
         self.no_picture = False  # someone says that VLC has sound but no picture
         self.quit = -99.0  # when VLC last quit after something that this PC asked for
+        self.connecting = None  # the task that connects with the TV near the end of a video
+        self.returning = None  # the task that finds out after a sleep whether VLC still has the video, and goes on
+        self.asked = ""  # play or pause, whichever someone pressed last since that sleep
         self.insisting = None  # the task that repeats a command when VLC does the opposite
         self.arrived = -99.0  # when the last video played at its place
         self.sent = -1  # the generation that VLC has a link of
@@ -78,6 +83,13 @@ class Player(Screen):
         """Whether VLC has a video, or still closes one."""
         return self.vlc.phase != "idle"
 
+    def is_fed(self):
+        return self.vlc.connected and self.vlc.ours
+
+    def wait_at(self, ms):
+        if not self.vlc.has_video:
+            self.vlc.mark(ms)
+
     # -- commands from Stremio -----------------------------------------------
     def load(self, uri, meta):
         """The cast menu gives a video. It plays after cast()."""
@@ -105,7 +117,7 @@ class Player(Screen):
         """Every step from what someone asked for until it plays at its place. Between the steps, something else may be
         asked for. Then check() ends this one."""
         began = time.monotonic()
-        if self.shown == video and self.vlc.connected and self.vlc.has_video and not self.burned:
+        if self.shown == video and self.vlc.connected and self.vlc.has_video and self.vlc.slept_at is None and not self.burned:
             return await self.jump(start)
         self.expect(video, start)
         subs = await self.links.subtitles_for(video)
@@ -274,6 +286,7 @@ class Player(Screen):
     async def prepare(self, again=False):
         """Make sure that VLC is open and in front. Returns whether this PC can follow it."""
         self.leaving = False
+        again = again or self.vlc.slept_at is not None  # the TV can show something else by now
         if self.remote.paired and (again or not (self.vlc.connected and (self.vlc.has_video or time.monotonic() - self.prepared < 10))):
             self.opening = asyncio.create_task(self.open_vlc())
             await self.opening  # a VLC that answers can be in the background
@@ -296,11 +309,19 @@ class Player(Screen):
         """Open VLC and close the last video, so that the next one can be sent. Returns whether this PC can follow it."""
         return await self.prepare() and await self.close_video()
 
-    async def close_video(self):
-        """Close the video, and make sure that VLC stays open. Returns whether this PC can follow it."""
+    async def close_video(self, following=True):
+        """Close the video, and make sure that VLC stays open. Returns whether this PC can follow it. When no other video is
+        following and VLC is gone already, it stays away: someone may be using the TV for something else."""
         menu, self.no_picture = not self.no_picture, False
-        if self.vlc.phase == "idle" and self.vlc.connected:
+        if self.vlc.slept_at is not None:
+            await self.vlc.is_back()  # menu may only reach a VLC that still has the video
+        if self.vlc.phase == "idle" and (self.vlc.connected or not following):
             await self.vlc.clear()  # it may still be busy closing one
+            if not following:
+                return self.vlc.connected
+            if self.vlc.ran_out and self.remote.paired:
+                await self.go_home()
+                return await self.prepare(True)
             return await self.prepare()
         if await self.stop_blind():
             return False
@@ -310,17 +331,21 @@ class Player(Screen):
         closed = await self.vlc.clear(menu)
         if not self.vlc.connected:
             self.log("VLC quit while closing the video, so it opens again")
-        elif not closed and self.remote.paired:
-            # VLC hangs. On the home screen of the TV its old screen is gone, so then the next video gets a picture.
-            self.log("closing VLC, and opening it again")
-            try:
-                await self.remote.press("home")
-                await asyncio.sleep(1)
-            except Unreachable as e:
-                self.log(e)
-        if closed and self.vlc.connected and not self.vlc.forced:
+        elif (not closed or self.vlc.ran_out) and self.remote.paired:
+            await self.go_home()  # it hangs, or the video ran out just before menu got there
+        elif closed and not self.vlc.forced:
             return True  # it closed the way it should, so it is still in front
         return await self.prepare(True)
+
+    async def go_home(self):
+        """On the home screen of the TV, VLC's old screen is gone. So then the next video gets a picture."""
+        self.log("closing VLC, and opening it again")
+        self.vlc.ran_out = False
+        try:
+            await self.remote.press("home")
+            await asyncio.sleep(1)
+        except Unreachable as e:
+            self.log(e)
 
     async def stop_blind(self):
         """Without Remote Playback, the only way to stop a video is the button of the remote."""
@@ -367,6 +392,8 @@ class Player(Screen):
             self.shown = None
             self.wish(False)
             self.links.forget()
+            if self.vlc.slept_at is not None and await self.vlc.connect(2):
+                await self.vlc.is_back()  # menu may only reach a VLC that still has the video
             if not await self.stop_blind():
                 # Not ended after 4 seconds: the next video has to wait until this one is really closed.
                 await asyncio.wait({asyncio.create_task(self.vlc.clear())}, timeout=4)
@@ -394,6 +421,9 @@ class Player(Screen):
             self.vlc.mark(ms)
         elif self.burned and self.shown:
             self.open(self.shown, ms)  # Stremio has to convert it from there
+        elif self.vlc.slept_at is not None:
+            self.vlc.skipped = self.vlc.lost_at = ms  # it goes there once it plays
+            self.vlc.mark(ms)
         elif self.vlc.connected and self.vlc.has_video:
             await self.vlc.seek(ms)
         elif self.vlc.lost and not self.burned:
@@ -424,12 +454,85 @@ class Player(Screen):
         """Pause or play. Before VLC answers, act as if it already did."""
         if not self.vlc.has_video:
             return  # VLC keeps its last video after closing it, and "play" would start that again, without a screen
+        if self.vlc.slept_at is not None:
+            self.asked = command
+            if not self.is_returning:
+                self.returning = asyncio.create_task(self.go_on())
+            return
         if not await self.vlc.send(type=command):
             await self.remote.press(command)
         if command == "pause" and self.vlc.phase in ("playing", "loading"):
             self.vlc.turn("paused")
         elif command == "play" and self.vlc.phase == "paused":
             self.vlc.turn("playing" if self.vlc.started.is_set() else "loading")
+
+    def woke(self, asleep):
+        """This PC was asleep. Drop the old connections. Nothing opens by itself, because someone may be using the TV."""
+        self.remote.drop()
+        self.vlc.woke(asleep)
+        if self.vlc.slept_at is not None and not self.is_preparing:
+            self.wish(True)
+
+    @property
+    def is_returning(self):
+        return self.returning is not None and not self.returning.done()
+
+    async def go_on(self):
+        """Someone pressed play or pause after a sleep. First find out what became of the video. When VLC doesn't have it
+        any more, it opens again at the same spot."""
+        video, generation = self.shown, self.generation
+        try:
+            there = await self.vlc.is_back()
+            if generation != self.generation:
+                return
+            if self.asked == "pause":
+                for _ in range(4):
+                    await self.vlc.send(type="playing")
+                    await asyncio.sleep(0.25)
+                    if self.vlc.phase == "playing":  # otherwise it is paused already
+                        self.wish(True)
+                        await self.order("pause")
+                        break
+                return
+            if there and self.vlc.slept_at is not None:
+                there = await self.plays_on(generation)
+            if generation == self.generation and not there and video:
+                self.log("VLC doesn't go on with the video, so it opens again")
+                self.shown = None
+                self.open(video, self.place())
+        except Replaced:
+            pass
+        except Exception as e:
+            self.log("could not go on:", describe(e))
+
+    async def plays_on(self, generation):
+        """Let VLC go on after a sleep. Returns whether it does, with the right video. One that closed in the meantime starts
+        its last video at the beginning, with sound but no picture."""
+        await self.prepare()
+        self.check(generation)
+        if self.paused:
+            return True  # someone changed their mind
+        was, at = self.vlc.slept_at, self.place() - self.base
+        if was is None or not self.vlc.has_video:
+            return self.vlc.has_video
+        self.vlc.slept_at = None
+        self.vlc.started.clear()
+        await self.order("play")
+        moves = await self.vlc.starts(8)
+        self.check(generation)
+        if self.paused:
+            if self.vlc.phase != "paused":
+                await self.order("pause")
+            return True
+        now = self.vlc.position()
+        if moves and was > 10_000 and now > was - 3000:  # near the beginning, the two look the same
+            if abs(at - was) > 1000:
+                await self.vlc.seek(at)  # someone skipped in the meantime
+            return True
+        if moves:
+            self.distrust()
+        self.vlc.mark(at)
+        return False
 
     def wish(self, paused):
         super().wish(paused)
@@ -451,7 +554,7 @@ class Player(Screen):
     def insist(self, command, going):
         """For as long as this goes on, give the command again when VLC does the opposite, at most twice."""
         self.wish(command == "pause")
-        if self.is_preparing and (command == "pause" or self.sent != self.generation):
+        if self.is_returning or self.is_preparing and (command == "pause" or self.sent != self.generation):
             return  # VLC doesn't have this video yet, and it pauses as soon as it plays
         self.insisting = asyncio.create_task(self._insist(command, going))
 
@@ -484,7 +587,7 @@ class Player(Screen):
 
     def state(self):
         """loading, playing, paused or stopped."""
-        if self.is_preparing:
+        if self.is_preparing or self.is_returning:
             return "loading"
         if self.stopping:
             return "stopped"
@@ -495,6 +598,24 @@ class Player(Screen):
         if self.vlc.phase == "paused" and not self.paused:
             return "loading"  # nobody asked for that, so it goes on in a moment
         return {"idle": "stopped", "closing": "stopped", "opening": "loading"}.get(self.vlc.phase, self.vlc.phase)
+
+    def connect_in_time(self):
+        """Near the end, the button that closes the video has to work at once. Connecting can take seconds."""
+        left = self.vlc.remaining()
+        if self.remote.paired and not self.remote.atv and left is not None and left < self.NEAR and (not self.connecting or self.connecting.done()):
+            async def connect():
+                try:
+                    await self.remote.connect()
+                except Exception as e:
+                    self.log("could not connect:", describe(e))
+                    await asyncio.sleep(3)
+            self.connecting = asyncio.create_task(connect())
+
+    def is_almost_over(self):
+        """Whether it has to close now, before it runs out. Not when only VLC itself can close it, or when Stremio converts
+        it, because then its length isn't sure."""
+        left = self.vlc.remaining()
+        return self.remote.paired and not self.burned and not self.is_preparing and left is not None and left < self.ALMOST
 
     def position(self):
         # Stremio adds the starting point itself, because it expects a converted video that begins there.

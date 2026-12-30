@@ -12,6 +12,7 @@ from zeroconf import ServiceStateChange
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
 
 import base
+import desktop
 import phone
 import shortcuts
 import stremio
@@ -48,6 +49,8 @@ async def watch_for_vlc():
 class Manager:
     """The list of Apple TVs, and everything the window can do with it."""
 
+    ASLEEP = 5  # seconds that everything stood still. A busy PC doesn't take that long.
+
     def __init__(self, session):
         self.session = session
         self.players = [Player(session, tv) for tv in base.CONFIG["tvs"]]
@@ -56,6 +59,8 @@ class Manager:
         self.open_window = lambda: None  # main puts the real one here
         self.on_network, self.joining = asyncio.Event(), asyncio.Lock()
         self.began, self.closing, self.quitting, self.released = time.monotonic(), False, False, False
+        self.looked = time.monotonic()  # when it was last seen that this PC is awake
+        self.awake = False  # whether Windows was asked to stay awake
         self.pinned = False  # whether Stremio is pinned to the taskbar, where its shortcut can't be changed
         self.console = Console()
         self.found = {}  # identifier -> device, from the last search
@@ -85,6 +90,7 @@ class Manager:
             await self.on_network.wait()
             await player.vlc.watch()
         player.vlc.on_change = self.follower.poke.set
+        player.vlc.before_look = self.notice_sleep
         self.watchers[player] = asyncio.create_task(follow_vlc())
 
     def screens(self):
@@ -134,6 +140,28 @@ class Manager:
                         player.say("")  # but don't open VLC, because someone may be watching something else
                 except Exception:
                     pass  # it is probably switched off
+
+    async def watch_this_pc(self):
+        """Notice that this PC was asleep, and keep it awake while a TV or phone gets a video from it. Stremio itself plays nothing
+        then, so Windows would think that nothing happens."""
+        while True:
+            self.notice_sleep()
+            wanted = not self.released and any(p.is_fed() and p.state() in ("loading", "playing") for p in self.screens())
+            if wanted != self.awake:
+                self.awake = wanted
+                desktop.stay_awake(wanted)
+            await sleep(1)
+
+    def notice_sleep(self):
+        """After a sleep, all clocks jump ahead and every connection can be dead. Whoever draws a conclusion from how long
+        something took asks this first, because after waking up everything runs at once."""
+        before, self.looked = self.looked, time.monotonic()
+        asleep = self.looked - before
+        if asleep > self.ASLEEP:
+            log(f"this PC was asleep for {asleep:.0f}s")
+            self.follower.woke()
+            for p in self.screens():
+                p.woke(asleep)
 
     def message(self, phone=""):
         """What is going on, in words. A phone, given by its id, gets the same without what only the PC can do."""

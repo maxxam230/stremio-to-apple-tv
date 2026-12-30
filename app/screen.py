@@ -133,6 +133,17 @@ class Screen:
             self.distrust()
             self.open(self.wanted, at)
 
+    def connect_in_time(self):
+        """For a screen that has to do something right before the end."""
+
+    def is_almost_over(self):
+        """Whether the video has to close before it runs out."""
+        return False
+
+    def is_fed(self):
+        """Whether this PC sends it a video. Then the PC can't go to sleep."""
+        return self.is_busy()
+
     async def volume(self, button):
         """Louder or softer, for a screen that can do that from here."""
 
@@ -144,7 +155,7 @@ class Screen:
         self.wish(False)
         self.say("")
         if self.is_busy():
-            await self.close_video()
+            await self.close_video(following=False)
             self.say("")
         self.links.forget()
         self.log("stopped")
@@ -161,10 +172,19 @@ class Screen:
 
     async def _stop(self):
         await asyncio.sleep(1.5)
-        self.stopping, self.shown = None, None
-        generation = self.generation
+        self.stopping = None
+        await self._close()
+
+    def finish(self):
+        """The video is over, or almost. Close it."""
+        self.generation += 1
+        self.wish(False)
+        asyncio.create_task(self._close())
+
+    async def _close(self):
+        self.shown, generation = None, self.generation
         try:
-            await self.close_video()
+            await self.close_video(following=False)
         except Exception as e:
             self.log("could not stop the video:", describe(e))
         if generation == self.generation:  # otherwise the next video is already loading
