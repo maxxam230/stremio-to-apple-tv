@@ -57,6 +57,60 @@ class Stopping(FromStremio):
         self.assertTrue(s.said["paused"])
 
 
+class TheEnd(FromStremio):
+    """A video closes just before it runs out, because VLC has no picture after one that did."""
+
+    async def next_one(self, s):
+        """Stremio heard that it ended, and starts the next episode by itself."""
+        await until(lambda: s.ended == 1, 20)
+        await s.stremio("stop", id=s.number)
+        s.play_in_stremio("two")
+        await until(lambda: s.vlc.count("open") == 2)
+        await s.plays(1000)
+        self.assertEqual((s.ended, s.vlc.count("ran out"), s.vlc.count("button")), (1, 0, 1))
+        self.smooth(s)
+
+    async def test_the_next_episode_by_itself(self):
+        await self.next_one(await self.playing(592_000))
+
+    async def test_a_slow_end(self):
+        await self.next_one(await self.playing(592_000, stop_takes=3))
+
+    async def test_skipping_to_the_very_end(self):
+        s = await self.playing(60_000)
+        await s.knows_length()
+        await s.stremio("seek", to=600_000)
+        await self.next_one(s)
+
+    async def test_ended_only_once(self):
+        s = await self.playing(592_000)
+        await until(lambda: s.ended == 1, 20)
+        await asyncio.sleep(3)  # VLC says it too, a moment later
+        self.assertEqual((s.ended, s.vlc.count("closed"), s.message["title"]), (1, 1, "The video ended"))
+
+    async def test_pause_near_the_end(self):
+        s = await self.playing(592_000)
+        await s.settled()
+        await s.stremio("pause", value=True)
+        await asyncio.sleep(9)
+        self.assertEqual((s.ended, s.vlc.count("button")), (0, 0))
+        await s.stremio("pause", value=False)
+        await until(lambda: s.ended == 1, 20)
+        self.assertEqual((s.vlc.count("ran out"), s.vlc.count("button")), (0, 1))
+
+    async def test_not_paired_plays_to_the_end(self):
+        s = await self.playing(594_000)
+        s.player.remote.paired = False
+        await until(lambda: s.ended == 1, 20)
+        self.assertEqual(s.vlc.count("button"), 0)
+
+    async def test_converted_plays_to_the_end(self):
+        s = await self.playing(594_000)
+        s.player.burned = True
+        await until(lambda: s.vlc.count("ran out") == 1, 20)
+        self.assertEqual(s.vlc.count("button"), 0)
+
+
 class StaysOpen(OnStage):
     """VLC opens with the app, closes with the app, and never in between."""
 

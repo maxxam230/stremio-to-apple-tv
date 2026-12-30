@@ -284,6 +284,10 @@ class Follower:
                 s.at = p.place()
             if s.stage != "choosing" and does in ("playing", "paused"):
                 s.stage, s.at, self.moving = "playing", p.place(), False
+                if does == "playing" and p.is_almost_over():
+                    log("the video ended")
+                    s.stage, s.why, ended = "over", "ended", True
+                    p.finish()
             elif s.stage == "loading" and does == "stopped":
                 s.stage, self.moving = "over", False  # it could not start
             elif s.stage == "playing" and does == "stopped" and not p.stopping:

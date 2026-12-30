@@ -26,6 +26,7 @@ class Player:
     """One Apple TV as a player. Its state comes from what is being prepared and from what VLC does."""
 
     CONNECT = 12  # seconds for VLC to open
+    ALMOST = 1500  # milliseconds before its end, a video closes. Long enough for the menu button to get there first.
 
     def __init__(self, session, tv):
         self.session = session
@@ -565,8 +566,17 @@ class Player:
 
     async def _stop(self):
         await asyncio.sleep(1.5)
-        self.stopping, self.shown = None, None
-        generation = self.generation
+        self.stopping = None
+        await self._close()
+
+    def finish(self):
+        """The video is almost over. Close it before it runs out, because after that VLC shows no picture of the next one."""
+        self.generation += 1
+        self.wish(False)
+        asyncio.create_task(self._close())
+
+    async def _close(self):
+        self.shown, generation = None, self.generation
         try:
             await self.close_video()
         except Exception as e:
@@ -591,6 +601,12 @@ class Player:
         if self.vlc.phase == "paused" and not self.paused:
             return "loading"  # nobody asked for that, so it goes on in a moment
         return {"idle": "stopped", "closing": "stopped", "opening": "loading"}.get(self.vlc.phase, self.vlc.phase)
+
+    def is_almost_over(self):
+        """Whether it has to close now, before it runs out. Not when only VLC itself can close it, or when Stremio converts
+        it, because then its length isn't sure."""
+        left = self.vlc.remaining()
+        return self.remote.paired and not self.burned and not self.is_preparing and left is not None and left < self.ALMOST
 
     def is_active(self):
         """Whether VLC has a video that came from here."""
