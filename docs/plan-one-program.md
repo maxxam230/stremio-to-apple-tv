@@ -285,7 +285,7 @@ If something important is broken, don't publish. The old .exe still works, and u
 
 | Idea | Why not |
 | --- | --- |
-| Watching on the iPhone | The owner wants to wait with it |
+| Watching on the iPhone | The owner wanted to wait with it. Since 2.1.0 it is there: [plan-2.1.0.md](plan-2.1.0.md) |
 | Waiting in the background until Stremio opens | The owner doesn't want anything in the background |
 | Letting Windows start the app when Stremio starts | Needs Windows to log every program that starts, and probably administrator rights |
 | Switching Stremio's debugging port on for good | It doesn't open our app, and leaves the port open for every program on the PC |
