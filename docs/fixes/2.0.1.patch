@@ -1,0 +1,350 @@
+diff --git a/app/follow.py b/app/follow.py
+index 06499e8..0d214e7 100644
+--- a/app/follow.py
++++ b/app/follow.py
+@@ -291,7 +291,7 @@ class Follower:
+                 s.why = "ended" if ended else "app" if p.vlc.why == "app" else "tv"
+                 p.links.forget()
+             paused = p.paused or s.stage == "over"
+-            state.update(time=round(s.at), duration=round(p.length() or s.length), paused=paused, ended=ended, tracks=s.tracks,
++            state.update(time=round(s.at), duration=round((p.length() if p.wanted and p.wanted.link == s.video else 0) or s.length), paused=paused, ended=ended, tracks=s.tracks,
+                          loading=does == "loading" and s.stage != "choosing" and not paused)
+         await self.page.js(f"window.__tv && window.__tv.state({json.dumps(state)})")
+ 
+@@ -477,7 +477,9 @@ class Follower:
+             return
+ 
+     async def pause(self):
+-        if self.session.stage != "over":
++        if self.session.stage == "choosing":
++            self.player.wish(True)  # VLC doesn't have this video yet
++        elif self.session.stage != "over":
+             await self.player.pause()
+ 
+     async def play(self):
+@@ -486,6 +488,8 @@ class Follower:
+         if s.stage == "over":
+             self.player.wish(False)
+             self.show(s.at)  # it was stopped on the TV
++        elif s.stage == "choosing":
++            self.player.wish(False)  # Stremio says this right after every load. VLC would start its last video again.
+         else:
+             await self.player.play()
+ 
+diff --git a/app/panel.js b/app/panel.js
+index b369a35..f4edfe3 100644
+--- a/app/panel.js
++++ b/app/panel.js
+@@ -204,7 +204,9 @@ if (window === window.top && window.__tv && !window.__panel) {
+     corner.host.style.opacity = away && menu.hidden ? '0' : '1';
+     corner.host.style.pointerEvents = away && menu.hidden ? 'none' : '';
+     keys.classList.toggle('away', away && !(data && data.message.button));
+-    if (document.body && corner.host.parentNode !== document.body) document.body.append(corner.host);
++    // Inside the player: outside it, Stremio thinks that the mouse left and hides its bars, and this switch with them.
++    const home = player || document.body;
++    if (home && corner.host.parentNode !== home) home.append(corner.host);
+ 
+     const shows = player && alive() && data.video;
+     if (!shows) screen.host.remove();
+diff --git a/app/player.py b/app/player.py
+index e479b97..e17a262 100644
+--- a/app/player.py
++++ b/app/player.py
+@@ -307,9 +307,7 @@ class Player:
+         self.leaving = False
+         if self.remote.paired and (again or not (self.vlc.connected and (self.vlc.has_video or time.monotonic() - self.prepared < 10))):
+             self.opening = asyncio.create_task(self.open_vlc())
+-            # If VLC answers, it is open already. Then the TV only has to bring it to the front, in the meantime.
+-            if again or not self.vlc.connected or not await self.vlc.answers(self.remote.host, self.vlc.port):
+-                await self.opening
++            await self.opening  # a VLC that answers can be in the background
+         following = await self.vlc.connect(self.CONNECT if self.remote.paired else 0)
+         if following and self.trouble in ("unreachable", "remote-off"):
+             self.say("")
+@@ -334,11 +332,12 @@ class Player:
+         menu, self.no_picture = not self.no_picture, False
+         if self.vlc.phase == "idle" and self.vlc.connected:
+             await self.vlc.clear()  # it may still be busy closing one
+-            return True
++            return await self.prepare()
+         if await self.stop_blind():
+             return False
+         if self.opening:
+             await self.opening  # menu has to reach VLC, not another app
++        self.prepared = -99.0  # someone may press back on the TV too, so the next video looks again whether VLC is in front
+         closed = await self.vlc.clear(menu)
+         if not self.vlc.connected:
+             self.log("VLC quit while closing the video, so it opens again")
+@@ -350,7 +349,9 @@ class Player:
+                 await asyncio.sleep(1)
+             except Unreachable as e:
+                 self.log(e)
+-        return await self.prepare(not closed or not self.vlc.connected)
++        if closed and self.vlc.connected and not self.vlc.forced:
++            return True  # it closed the way it should, so it is still in front
++        return await self.prepare(True)
+ 
+     async def stop_blind(self):
+         """Without Remote Playback, the only way to stop a video is the button of the remote."""
+@@ -472,6 +473,8 @@ class Player:
+ 
+     async def order(self, command):
+         """Pause or play. Before VLC answers, act as if it already did."""
++        if not self.vlc.has_video:
++            return  # VLC keeps its last video after closing it, and "play" would start that again, without a screen
+         if not await self.vlc.send(type=command):
+             await self.remote.press(command)
+         if command == "pause" and self.vlc.phase in ("playing", "loading"):
+diff --git a/app/vlc.py b/app/vlc.py
+index 8a950d8..fd2a6ec 100644
+--- a/app/vlc.py
++++ b/app/vlc.py
+@@ -48,6 +48,7 @@ class Vlc:
+         self.over = asyncio.Event()  # there is no video any more. Stays set until the next one.
+         self.before = None  # the time in the last answer while loading. Once it moves, there is a picture.
+         self.still = 0.0  # when it last said that it plays while it should close
++        self.forced = False  # whether the last video only closed after "ended". Then the menu button may have left VLC.
+         self.reset()
+ 
+     def reset(self):
+@@ -325,7 +326,7 @@ class Vlc:
+             return await self._clear(menu and self.remote.paired)
+ 
+     async def _clear(self, menu):
+-        closed = True
++        closed, self.forced = True, False
+         if self.phase == "opening" and self.connected:  # menu would leave VLC as long as it has no video
+             for _ in range(10):
+                 if self.phase != "opening":
+@@ -344,6 +345,7 @@ class Vlc:
+                 closed = await self.until_closed(4)
+             if not closed:
+                 if not menu or time.monotonic() - self.still < 1:  # it certainly still plays
++                    self.forced = True
+                     await self.send(type="ended")
+                 closed = await self.until_closed(self.PATIENCE - (4 if menu else 0))
+             if self.why != "quit":
+diff --git a/tests/test_panel.py b/tests/test_panel.py
+index 3398347..4e432bc 100644
+--- a/tests/test_panel.py
++++ b/tests/test_panel.py
+@@ -16,12 +16,18 @@ from page import Page
+ EDGE = next((p for place in ("ProgramFiles(x86)", "ProgramFiles") if (p := Path(os.environ.get(place, "-")) / "Microsoft/Edge/Application/msedge.exe").exists()), None)
+ # As in Stremio: a rule for every div, a bar with buttons at the end, and layers in the player
+ PAGE = """<!DOCTYPE html><style>* { margin: 0 } div { overflow: hidden; position: relative } nav { height: 88px } .nav-bar-layer-x { position: absolute; inset: 0 0 auto }
+-.player-container-x { height: 100vh } .overlayHidden-x .nav-bar-layer-x { opacity: 0 } .button-container-x { position: absolute; right: 100px; top: 16px; width: 56px; height: 56px }</style>
++.player-container-x { height: 100vh } .video-layer-x { position: absolute; inset: 0 } .overlayHidden-x .nav-bar-layer-x { opacity: 0 } .button-container-x { position: absolute; right: 100px; top: 16px; width: 56px; height: 56px }</style>
+ <div id="app"></div><script>
+ window.said = []; window.tvSend = text => said.push(JSON.parse(text)); window.__tv = { beat: Date.now(), on: true }; setInterval(() => { if (!window.silent) __tv.beat = Date.now(); }, 100);
+ const go = () => { app.innerHTML = location.hash.startsWith('#/player')
+   ? '<div class="player-container-x"><div class="layer-x video-layer-x"></div><nav class="nav-bar-layer-x"><div class="button-container-x"></div></nav></div>' : '<nav><div class="button-container-x"></div></nav>'; };
+-addEventListener('hashchange', go); go();</script>"""
++addEventListener('hashchange', go); go();
++// The mouse, as in Stremio: moving in the player shows its bars for 3 seconds, and leaving it hides them at once
++let timer; const bars = away => document.querySelector('.player-container-x')?.classList.toggle('overlayHidden-x', away);
++const inside = e => e && e.closest && e.closest('.player-container-x');
++document.addEventListener('mouseover', e => { if (inside(e.target)) { bars(false); clearTimeout(timer); timer = setTimeout(bars, 3000, true); } });
++document.addEventListener('mousemove', e => { if (inside(e.target)) { bars(false); clearTimeout(timer); timer = setTimeout(bars, 3000, true); } });
++document.addEventListener('mouseout', e => { if (inside(e.target) && !inside(e.relatedTarget)) { clearTimeout(timer); bars(true); } });</script>"""
+ MESSAGE = {"title": "Playing on TV", "text": "", "button": "", "do": "", "problem": False}
+ DATA = {"tvs": [{"id": "tv", "name": "TV"}], "target": "tv", "message": MESSAGE, "video": None, "again": False, "update": False}
+ VIDEO = {"name": "<img src=x onerror=said.push('hacked')>", "season": 1, "episode": 2, "episodeTitle": "<b>Two</b>", "background": "javascript:said.push('hacked')"}
+@@ -117,7 +123,7 @@ class Panel(unittest.IsolatedAsyncioTestCase):
+         self.assertFalse(await self.js(f"!!{self.SCREEN}"))
+         await self.show(video=VIDEO)
+         # Between the video and the bars of Stremio
+-        self.assertEqual(await self.js("[...document.querySelector('.player-container-x').children].map(e => e.id || e.className)"), ["layer-x video-layer-x", "appletv-screen", "nav-bar-layer-x"])
++        self.assertEqual(await self.js("[...document.querySelector('.player-container-x').children].map(e => e.id || e.className)"), ["layer-x video-layer-x", "appletv-screen", "nav-bar-layer-x", "appletv-switch"])
+         await self.show()
+         self.assertFalse(await self.js(f"!!{self.SCREEN}"))
+ 
+@@ -140,6 +146,28 @@ class Panel(unittest.IsolatedAsyncioTestCase):
+         await asyncio.sleep(0.3)
+         self.assertEqual(await self.js(f"[document.getElementById('appletv-switch').style.display, !!{self.SCREEN}]"), ["none", False])
+ 
++    async def mouse(self, x, y, kind="mouseMoved"):
++        more = {} if kind == "mouseMoved" else {"button": "left", "clickCount": 1}
++        await self.page.ask("Input.dispatchMouseEvent", type=kind, x=x, y=y, **more)
++
++    async def test_it_stays_under_the_mouse(self):
++        await self.go("player/x")
++        await self.show(target="pc")
++        x, y = await self.js(f"(() => {{ const r = {self.SWITCH}.querySelector('.switch').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
++        await self.mouse(300, 400)
++        await asyncio.sleep(0.4)
++        shown = set()
++        for n in range(20):
++            await self.mouse(x + n % 4, y)
++            await asyncio.sleep(0.05)
++            shown.add(await self.js("document.getElementById('appletv-switch').style.opacity"))
++        self.assertEqual(shown, {"1"})
++        await self.mouse(x, y, "mousePressed")
++        await self.mouse(x, y, "mouseReleased")
++        self.assertFalse(await self.js(f"{self.SWITCH}.querySelector('.menu').hidden"))
++        await self.go("")
++        self.assertTrue(await self.js("document.getElementById('appletv-switch').parentNode === document.body"))
++
+     async def test_a_problem(self):
+         problem = {"title": "Can’t reach TV", "text": "Is it on?", "button": "Try again", "do": "retry", "problem": True}
+         await self.show(message=problem)
+diff --git a/tests/test_stopping.py b/tests/test_stopping.py
+index a45a101..f794810 100644
+--- a/tests/test_stopping.py
++++ b/tests/test_stopping.py
+@@ -182,17 +182,19 @@ class StaysOpen(OnStage):
+         await asyncio.sleep(3)
+         self.assertEqual(s.vlc.count("open"), 2)
+ 
+-    async def test_sends_the_video_without_waiting_for_the_tv(self):
++    async def test_waits_until_vlc_is_in_front(self):
+         s = await self.set()
+         await s.player.vlc.connect()
+         slow = s.player.remote.open
+ 
+         async def open(link):
+-            await asyncio.sleep(3)
++            await asyncio.sleep(1)
+             await slow(link)
+         s.player.remote.open = open
+         s.player.open(links.Video(s.film()))
+-        await s.plays(seconds=2)
++        await s.plays()
++        words = [w for w, _ in s.vlc.log]
++        self.assertLess(words.index("launch"), words.index("openURL"))  # it answers in the background too
+ 
+     def smooth(self, s):
+         self.assertEqual([e for e in s.vlc.log if e[0] in ("crash", "no picture", "left VLC") or e[1] == "home"], [])
+diff --git a/tests/test_switching.py b/tests/test_switching.py
+new file mode 100644
+index 0000000..3979aed
+--- /dev/null
++++ b/tests/test_switching.py
+@@ -0,0 +1,128 @@
++"""Checks going from one video on the TV to another, on a VLC that keeps its last video, as the real one does."""
++from stage import FromStremio, until  # first: it locks the network and the settings file
++import asyncio
++import unittest
++from unittest import mock
++
++from fake_vlc import FakeVlc
++
++
++class KeepsItsLast(FakeVlc):
++    """After closing a video, "play" starts it again without a screen. And menu without a screen only puts VLC in the
++    background: its sound and its connection go on."""
++    last = None
++
++    async def show(self, url):
++        if not self.front:
++            self.log.append(("sent to the background", None))
++        self.last = url
++        await super().show(url)
++
++    async def press(self, button):
++        if button == "menu" and self.open and not (self.url and self.screen):
++            self.log += [("button", "menu"), ("left VLC", None)]
++            self.front = False
++        else:
++            await super().press(button)
++
++    async def hear(self, m):
++        if m["type"] == "play" and not self.url and self.last:
++            self.log.append(("old video again", None))
++            self.url, self.screen = self.last, False
++            self.move(True, 0)
++            await self.push(type="play", currentTime=0)
++        else:
++            await super().hear(m)
++
++
++class Switching(FromStremio):
++    BAD = ("crash", "no picture", "old video again", "sent to the background", "left VLC")
++
++    async def first(self, **vlc):
++        change = mock.patch("stage.FakeVlc", KeepsItsLast)
++        change.start()
++        self.addCleanup(change.stop)
++        s = await self.playing(60_000, **vlc)
++        await s.knows_length()
++        await s.settled()
++        s.vlc.log.clear()
++        return s
++
++    def next(self, s):
++        """Stremio says both in one breath: it always sends pause=false right after a new video."""
++        s.number += 1
++        s.jobs += [asyncio.create_task(s.stremio("load", id=s.number, url=s.film("two"), start=0)), asyncio.create_task(s.stremio("pause", value=False))]
++
++    async def test_another_video_after_going_back(self):
++        for wait in (0, 2, 5):
++            with self.subTest(wait=wait):
++                s = await self.first()
++                await s.stremio("stop", id=s.number)
++                await asyncio.sleep(wait)
++                self.next(s)
++                await until(lambda: s.vlc.count("openURL") == 1)
++                await s.plays(0)
++                self.assertTrue(s.vlc.front and s.vlc.screen)
++                self.assertEqual([w for w, _ in s.vlc.log if w in self.BAD], [])
++                self.assertEqual(s.vlc.count("button"), 1)
++
++    async def test_back_on_the_remote_too(self):
++        for takes, at in ((0, 1.6), (1, 1), (3, 0), (3, 1.6)):
++            with self.subTest(takes=takes, at=at):
++                s = await self.first(stop_takes=takes)
++                await s.stremio("stop", id=s.number)
++                await asyncio.sleep(at)
++                await s.vlc.press("menu")
++                await asyncio.sleep(6 - at)
++                self.next(s)
++                await until(lambda: s.vlc.count("openURL") == 1)
++                await s.plays(0)
++                self.assertTrue(s.vlc.front and s.vlc.screen)
++                s.vlc.log.clear()  # here, two presses do leave VLC
++
++    async def test_after_a_video_without_a_picture(self):
++        s = await self.first()
++        s.vlc.screen = False
++        await s.stremio("stop", id=s.number)
++        self.next(s)
++        await until(lambda: s.vlc.count("openURL") == 1, 20)
++        await s.plays(0)
++        self.assertTrue(s.vlc.front and s.vlc.screen)
++        s.vlc.log.clear()
++
++    async def test_this_pc_and_back(self):
++        s = await self.first()
++        slow = s.player.remote.open
++
++        async def open(link):
++            await asyncio.sleep(1.5)
++            await slow(link)
++        s.player.remote.open = open
++        await s.follower.choose("pc")
++        await s.follower.choose("tv")
++        self.next(s)
++        await until(lambda: s.vlc.count("openURL") == 1)
++        await s.plays(0)
++        self.assertTrue(s.vlc.front)
++        self.assertEqual([w for w, _ in s.vlc.log if w in self.BAD], [])
++
++    async def test_the_length_is_never_that_of_the_last_video(self):
++        s = await self.first()
++        s.player.lengths[s.film()] = 8_700_000
++        heard, js = set(), s.follower.page.js
++
++        async def listen(code, *more, **how):
++            answer = await js(code, *more, **how)
++            if ".state(" in code and s.said.get("id") == s.number:
++                heard.add(s.said["duration"])
++            return answer
++        await s.stremio("stop", id=s.number)
++        self.next(s)
++        s.follower.page.js = listen
++        await until(lambda: s.vlc.count("openURL") == 1)
++        await s.plays(0)
++        self.assertLessEqual(heard, {0, s.vlc.LENGTH})
++
++
++if __name__ == "__main__":
++    unittest.main()
