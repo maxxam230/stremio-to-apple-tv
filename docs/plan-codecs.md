@@ -95,9 +95,9 @@ The 24 pictures a second are fixed in Stremio's server, so the app can't change 
 
 1. **Sound:** a choice between Stereo and Surround, with Stereo as the standard? Or never surround?
 2. **Colours:** is a short warning enough when HDR can't be shown well?
-3. **When:** steps 1 and 2 still in 2.1.0, or in 2.1.1 after your test?
+3. **When:** step 1 still in 2.1.1, or everything in the version after that?
 
-The advice: a choice, with Stereo as standard. A warning is enough. Step 1 in 2.1.0, because it is small and repairs something. The rest in 2.1.1.
+The advice: a choice, with Stereo as standard. A warning is enough. Step 1 in 2.1.1, because it is small and repairs something. The rest in the version after that.
 
 ## What only a real iPhone can show
 
