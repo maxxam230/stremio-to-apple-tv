@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
 
-**Current work: [docs/plan-one-program.md](docs/plan-one-program.md).** The owner said yes to all of it. Steps 1 to 3 are built one after the other, without the owner testing in between, and ship together as 2.0.0. Tick the boxes and write down what was found as you go. The end of each step has a git tag.
+**Current work: [docs/plan-one-program.md](docs/plan-one-program.md).** All of it is built, as 2.0.0. It waits for the owner's own test, which is in that plan, and then for the owner to publish the draft. Bugs from that test come first. The end of each step has a git tag.
 
 [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
 

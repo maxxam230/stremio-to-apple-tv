@@ -237,9 +237,11 @@ The owner doesn't want a second icon. Stremio can't load our controls by itself,
 
 ## Finish: one draft, 2.0.0
 
-- [ ] The whole change read once more: duplicate methods, personal information, leftovers of the old window.
-- [ ] All docs, `README.txt` and `CHANGELOG.md` in words for users. `VERSION` to 2.0.0 in the last commit. The build makes the draft with the .exe, the zip and the installer.
+- [x] The whole change read once more: duplicate methods, personal information, leftovers of the old window.
+- [x] All docs, `README.txt` and `CHANGELOG.md` in words for users. `VERSION` to 2.0.0 in the last commit. The build makes the draft with the .exe, the zip and the installer.
 - [ ] Tell the owner in a few lines what was found on the laptop, and give them the list below. Then stop. Only the owner publishes.
+
+**The last read**, on 30 December 2026, by an agent that hadn't seen the work, found two things that had to be fixed: an update that can't start left the app hanging, and an open console stopped an update. Both are fixed, with a test, and so are the smaller ones it found. An update now closes VLC on the TV too, because the new version starts on this PC again.
 
 ## The owner's test of 2.0 on the real Apple TV
 
@@ -254,7 +256,7 @@ About half an hour. Go from top to bottom, and write down the number where somet
 **Start on this PC**
 
 4. Play a film. It plays on the PC, and nothing happens on the TV.
-5. Switch to the TV in the player. VLC opens, and the film goes on there at the same spot, with picture and sound.
+5. Switch to the TV in the player. Windows may ask about the network now: allow private networks only. VLC opens, and the film goes on there at the same spot, with picture and sound.
 6. The player shows the title and which TV, and it looks clean.
 
 **On the TV**
@@ -264,7 +266,7 @@ About half an hour. Go from top to bottom, and write down the number where somet
 9. Let the next episode start. It stays on the TV.
 10. Go back and play something else. It goes to the TV too.
 11. Pause and stop with the TV remote. Stremio shows it.
-12. Pause with the phone.
+12. Pause with the phone. It can only connect after a TV was picked.
 13. Switch back to "This PC". The film goes on there, and VLC closes on the TV.
 
 **Close**
@@ -292,10 +294,13 @@ If something important is broken, don't publish. The old .exe still works, and u
 | Our whole window inside Stremio | Two play buttons and two time bars above each other |
 | Starting with Windows | The owner doesn't want it |
 
-## Not checked
+## Not checked on a real Apple TV
 
-- Everything about Stremio's page was read in the web version on 29 December 2026, not in the Windows app.
-- What closing Stremio does on Windows.
-- Whether every page of Stremio has room at the top right.
-- What an update of Stremio does to its shortcuts, whether a pinned icon can be changed, and how much slower Stremio opens.
-- Whether the Windows firewall asks again.
+Everything on the TV was only tried with the stand-in for VLC. What to look at is in the owner's test above. Most of all: picking a TV when the app just went on the network, moving a video from this PC to the TV, and VLC that closes together with Stremio.
+
+## Not checked on a PC
+
+- A real update of Stremio: whether the app waits for it, and what happens to the shortcuts.
+- An icon of Stremio on the taskbar.
+- Whether the Windows firewall asks again, and Windows' warning about the installer.
+- Stremio zoomed in, and a PC that slept with the TV controls open.
