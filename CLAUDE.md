@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV, or on a phone. The owner uses it with real hardware and is not a programmer.
 
-**Current work: [docs/plan-2.1.0.md](docs/plan-2.1.0.md).** A Status tab, and watching on a phone. It is built, and the owner is testing it. **What the owner finds goes in the table there, with where it stands: keep that up to date with every change.** [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md) is what went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it: built, tested by the owner and published. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
+**Current work: [docs/bugs-2.1.0.md](docs/bugs-2.1.0.md).** What the owner found in 2.1.0, and how 2.1.1 fixes it. It is built, and waits for the owner's own test. **What the owner finds goes in the table there, with where it stands: keep that up to date with every change.** [docs/plan-2.1.0.md](docs/plan-2.1.0.md) is the plan behind 2.1.0, a Status tab and watching on a phone: built and published. [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md) is what went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it: built, tested by the owner and published. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
 
 [docs/plan-codecs.md](docs/plan-codecs.md) is a plan for the kinds of picture and sound on a phone. It waits for the owner's yes: **don't build it yet.**
 

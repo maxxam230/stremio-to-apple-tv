@@ -1,13 +1,17 @@
 # Changes
 
+## 2.1.1
+
+- The full screen button on an iPhone always does something, also while a film loads and after the first film.
+- The audio track you picked goes along when a film moves between the PC, the TV and the phone.
+- The phone is also the remote while a film plays on the PC itself.
+- Moving a film to another screen looks calmer on the phone: the page slides instead of jumping, and the button you press lights up at once.
+- The film on the phone has no AirPlay button any more. For the TV, pick the TV in Stremio or on the page.
+
 ## 2.1.0
 
 - Watch on your phone or tablet: iPhone, iPad and Android, with nothing to install. Open its page, and pick the phone in the same place where you pick the TV. A film moves between the PC, the TV and the phone at the same spot.
 - On the phone you have full screen, a small floating window, 10 seconds back or forward with a double tap, and small, normal or large subtitles. You choose the film in Stremio on the PC, as always.
-- The full screen button on the phone always works, also while a film loads and after the first film.
-- The film on the phone has no AirPlay or cast button of its own. For the TV, pick the TV in Stremio or on the page.
-- The phone is also the remote while a film plays on the PC itself.
-- The audio track you picked goes along when a film moves between the PC, the TV and the phone.
 - If the phone locks or its page closes, the film pauses and waits at the same spot.
 - What a phone can't play is converted by the PC, to 1080p. With "Best" under Picture you keep the full quality.
 - A new Status tab in the settings shows how every connection is doing: Stremio, your network, the internet, the Apple TVs, the phones, and how fast the video goes.
