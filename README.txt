@@ -58,18 +58,29 @@ IF IT DOESN'T WORK
 - No TV button in Stremio? After an update of Stremio, its icon can open it without the button one time. Close
   Stremio, and open it with the icon of this app. Stremio on the taskbar: unpin it, and pin it again from the
   Start menu. A link that opens Stremio also opens it without the button.
+- "Apple TV settings", Status shows which connection has a problem.
 - No Apple TV found: turn off any VPN on the PC, and check that both are on the same network.
 
-YOUR PHONE AS THE REMOTE
+YOUR PHONE: THE REMOTE, OR THE SCREEN
 - At the top right of Stremio, click "This PC" or the TV, then "Apple TV settings", Phones and
-  "Connect a phone". Scan the QR code with the phone's camera, on the same Wi-Fi as the PC. This works on iPhone and Android.
+  "Connect a phone". Scan the QR code with the phone's camera, on the same Wi-Fi as the PC. This works on
+  iPhone, iPad and Android. Two of the same kind? Press Rename next to one.
+- To watch on the phone: open its page, and pick the phone at the top right of Stremio, or "This phone" on
+  the page itself. Then play something in Stremio. A video that already plays moves to the phone.
+- The phone isn't in the list? Click "Watch on a phone" there after a start of the app, and open the page.
+- The phone may ask for one tap before it plays. Tap twice at the left or right of the film for 10 seconds.
+  On an iPhone, full screen has Apple's own buttons.
+- Lock the phone or close the page, and the film pauses. It goes on at the same spot, also on the TV or the PC.
+- What the phone can't play, the PC converts to 1080p. "Best" under Picture keeps the full quality, but that can
+  be hard work for the PC. It stutters? Pick "Smooth", or a 1080p stream in Stremio.
+- The PC has to stay on, because the film goes through it. It only works at home, on your own Wi-Fi.
 - Add the page to the phone's home screen, so it opens like an app. It stays connected, also after
   you close the app on the PC, but the app has to be open to use it.
 - Everyone can connect their own phone, and all phones control the video of this PC. For another PC,
   scan the code in the app on that PC.
 - To disconnect a phone, press Remove next to it.
-- After every start of the app, a phone can only connect once a TV was picked on the PC. Until then the
-  app stays off your network.
+- After every start of the app, a phone can only connect once a TV was picked on the PC, or "Watch on a phone".
+  Until then the app stays off your network.
 - The phone can't connect? Check that it is on the same Wi-Fi, not a guest network, and that Windows
   allows the app on private networks. If it stops working after your router restarts, scan again.
 

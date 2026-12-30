@@ -269,7 +269,7 @@ class Manager:
         """What our controls in Stremio's page show. Nothing private may be in here."""
         f, message = self.follower, self.message()
         info = f.info if f.session else None
-        return {"tvs": [{"id": p.id, "name": p.name, "kind": p.kind} for p in self.listed()], "target": f.target, "message": message,
+        return {"tvs": [{"id": p.id, "name": p.name, "kind": p.kind} for p in self.listed()], "target": f.target, "message": message, "phones": self.phones.offer(),
                 "video": None if info is None else {k: info.get(k) for k in ("name", "season", "episode", "episodeTitle", "background")},
                 "again": bool(f.session and f.session.stage in ("loading", "playing")), "update": self.updates.waiting()}
 

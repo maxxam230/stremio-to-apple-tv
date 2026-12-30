@@ -154,6 +154,17 @@ class Panel(unittest.IsolatedAsyncioTestCase):
         await self.go("")
         self.assertTrue(await self.js("document.getElementById('appletv-switch').parentNode === document.body"))
 
+    async def test_a_phone_in_the_menu(self):
+        await self.show(tvs=[{"id": "tv", "name": "TV", "kind": "tv"}, {"id": "p", "name": "iPhone", "kind": "phone"}], target="p")
+        self.assertEqual(await self.js(f"{self.SWITCH}.querySelector('.switch b').textContent"), "iPhone")
+        self.assertEqual(await self.js(f"[...{self.SWITCH}.querySelectorAll('[role=menuitemradio]')].map(b => b.querySelectorAll('svg').length)"), [0, 0, 1])
+        await self.show(phones="ask")
+        await self.js(f"{self.SWITCH}.querySelector('.switch').click(); [...{self.SWITCH}.querySelectorAll('.menu button')].find(b => b.textContent === 'Watch on a phone').click(); 1")
+        self.assertEqual(await self.js("said.at(-1)"), {"type": "phones"})
+        await self.show(phones="wait")
+        self.assertIn("Open the page on your phone", await self.js(f"{self.SWITCH}.querySelector('.menu').textContent"))
+        self.assertFalse(await self.js(f"{self.SWITCH}.querySelector('.menu').hidden"))
+
     async def test_a_problem(self):
         problem = {"title": "Can’t reach TV", "text": "Is it on?", "button": "Try again", "do": "retry", "problem": True}
         await self.show(message=problem)

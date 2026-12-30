@@ -171,7 +171,7 @@ const watch = (() => {
     if (!ours) pressed = Date.now();
     say();
     // Another film, a skip and the end pause it for a moment too, so look again.
-    if (!ours) setTimeout(() => film === number && Date.now() > hold && stopped() && person('pause'), 250);
+    if (!ours) setTimeout(() => film === number && stopped() && person('pause'), 250);
   });
   video.addEventListener('play', () => {
     const film = number,
@@ -180,7 +180,7 @@ const watch = (() => {
     if (ours) return;
     pressed = Date.now();
     // The PC may have paused it just now, and this page may not know that yet. So look a moment later.
-    setTimeout(() => film === number && Date.now() > hold && task && task.paused && !video.paused && person('play'), 300);
+    setTimeout(() => film === number && task && task.paused && !video.paused && person('play'), 300);
   });
   for (const kind of ['playing', 'waiting', 'seeking', 'seeked', 'ended'])
     video.addEventListener(kind, () => {

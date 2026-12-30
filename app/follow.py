@@ -35,8 +35,8 @@ class Session:
 # Everything that Stremio's page may say, and what has to be in it
 SAYS = {"load": {"id": base.is_number, "url": is_text, "start": base.is_number}, "stop": {"id": base.is_number}, "pause": {"value": is_yes_or_no}, "seek": {"to": base.is_number},
         "skip": {"by": base.is_number}, "volume": {"up": is_yes_or_no}, "audio": {"track": base.is_number},
-        "window": {"open": is_yes_or_no}, "choose": {"tv": is_text}, "again": {}, "fix": {"do": is_text}, "settings": {}}
-BUTTONS = ("choose", "again", "fix", "settings")  # of our controls in its page
+        "window": {"open": is_yes_or_no}, "choose": {"tv": is_text}, "again": {}, "fix": {"do": is_text}, "settings": {}, "phones": {}}
+BUTTONS = ("choose", "again", "fix", "settings", "phones")  # of our controls in its page
 
 
 def understood(m):
@@ -449,6 +449,8 @@ class Follower:
             await self.manager.fix(m["do"])
         elif kind == "settings":
             self.manager.open_window()
+        elif kind == "phones":
+            await self.manager.phones.expect()
 
     def hears(self, s, id):
         """This audio track was chosen. Returns whether that is another one than before."""

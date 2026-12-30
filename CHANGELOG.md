@@ -1,5 +1,14 @@
 # Changes
 
+## 2.1.0
+
+- Watch on your phone or tablet: iPhone, iPad and Android, with nothing to install. Open its page, and pick the phone in the same place where you pick the TV. A film moves between the PC, the TV and the phone at the same spot.
+- On the phone you have full screen, a small floating window, 10 seconds back or forward with a double tap, and small, normal or large subtitles. You choose the film in Stremio on the PC, as always.
+- If the phone locks or its page closes, the film pauses and waits at the same spot.
+- What a phone can't play is converted by the PC, to 1080p. With "Best" under Picture you keep the full quality.
+- A new Status tab in the settings shows how every connection is doing: Stremio, your network, the internet, the Apple TVs, the phones, and how fast the video goes.
+- You can give each phone a name of its own.
+
 ## 2.0.2
 
 - The next episode that starts by itself has a picture again, and not only sound. For that, a video on the TV now stops one and a half seconds before its end.

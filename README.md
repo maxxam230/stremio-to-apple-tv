@@ -5,7 +5,8 @@ A small Windows app that plays what you play in Stremio in VLC on your Apple TV.
 - Pick the TV at the top right of Stremio. Play, pause, skip and stop in Stremio itself, on your phone or with the Apple TV remote. They follow each other.
 - VLC stays open between videos, and Stremio's player always says what is going on.
 - Subtitles from Stremio's add-ons, another audio track, and the next episode.
-- Your phone as the remote, iPhone or Android: scan a QR code, nothing to install.
+- Your phone as the remote, or as the screen: iPhone, iPad or Android. Scan a QR code, nothing to install.
+- A Status tab that shows how every connection is doing.
 - Works on your own network, and stays off it until you pick a TV or connect a phone. It closes together with Stremio and never starts by itself.
 
 ## Install
@@ -14,7 +15,7 @@ A small Windows app that plays what you play in Stremio in VLC on your Apple TV.
 2. Install VLC on the Apple TV and switch on Remote Playback in it.
 3. Open Stremio, and pick the TV at the top right. [README.txt](README.txt) says more. Windows may warn, because the app isn't signed: choose **More info**, then **Run anyway**.
 
-You need Windows 10 or 11, Stremio 5, and an Apple TV with VLC.
+You need Windows 10 or 11, Stremio 5, and an Apple TV with VLC or a phone.
 
 ## Updates and privacy
 

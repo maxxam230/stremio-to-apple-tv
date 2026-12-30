@@ -60,12 +60,25 @@ class Phones:
         self.codes = {}  # code -> until when it works
         self.pictures = {}  # short name -> link
         self.service = None
+        self.expected = -999.0  # when someone last said on the PC that a phone is coming
         self.screens = [self.screen(p) for p in self.paired]  # every paired phone can play the video too
 
     def screen(self, phone):
         player = phone_player.PhonePlayer(self.manager.session, phone)
         player.on_change = self.manager.follower.poke.set
         return player
+
+    async def expect(self):
+        """Someone wants to watch on a phone. After a start the app isn't on the network, so until now no phone could connect."""
+        self.expected = time.monotonic()
+        await self.manager.use_network()
+
+    def offer(self):
+        """What the menu in Stremio says about phones when none of them can be picked: nothing, that they can come (ask), or
+        that it waits for one (wait)."""
+        if not self.screens or any(s.here for s in self.screens):
+            return ""
+        return "wait" if self.manager.on_network.is_set() and time.monotonic() - self.expected < CODE_LIFE else "ask"
 
     def screen_of(self, request):
         """The player of the phone that asks this."""

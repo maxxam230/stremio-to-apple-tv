@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Stremio to Apple TV
 
-A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV. The owner uses it with real hardware and is not a programmer.
+A Windows app (Python 3.12, an installer or one .exe) that plays whatever is played in Stremio on the PC in VLC on an Apple TV, or on a phone. The owner uses it with real hardware and is not a programmer.
 
-**Current work: [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md).** What went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it. All of it is built, tested by the owner on the real Apple TV, and published. Next is [docs/plan-2.1.0.md](docs/plan-2.1.0.md), which isn't started. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
+**Current work: [docs/plan-2.1.0.md](docs/plan-2.1.0.md).** A Status tab, and watching on a phone. It is built, and waits for the owner's own test, which is at the end of that file. [docs/bugs-2.0.1.md](docs/bugs-2.0.1.md) is what went wrong with 2.0.1 on the real Apple TV, and how 2.0.2 fixes it: built, tested by the owner and published. [docs/bugs-2.0.0.md](docs/bugs-2.0.0.md) is the round before. [docs/plan-one-program.md](docs/plan-one-program.md) is the plan behind 2.0.0, and is built too.
 
 [docs/plan-1.3.0.md](docs/plan-1.3.0.md) is an older proposal without a yes: **don't build it.**
 
@@ -16,10 +16,10 @@ A Windows app (Python 3.12, an installer or one .exe) that plays whatever is pla
 
 ## The code in short
 
-One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's page and stands in for its PC player. `panel.js` runs there too, and draws the TV switch and the screen in the player. `Follower` (`follow.py`) turns what Stremio wants into calls on `Player` (`player.py`, one per Apple TV). That opens VLC and presses buttons through `appletv.py`, and talks to VLC's websocket through `vlc.py`. VLC then fetches the video from this PC (`share.py`, `media.py`). `Manager` owns all of these and builds the status that the window and phones draw.
+One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's page and stands in for its PC player. `panel.js` runs there too, and draws the TV switch and the screen in the player. `Follower` (`follow.py`) turns what Stremio wants into calls on a `Screen` (`screen.py`): a `Player` (`player.py`, one per Apple TV) or a `PhonePlayer` (`phone_player.py`, one per phone). A `Player` opens VLC and presses buttons through `appletv.py`, and talks to VLC's websocket through `vlc.py`. VLC then fetches the video from this PC (`share.py`, `media.py`). A `PhonePlayer` writes down what the phone's page (`watch.js`) should play, and `converter.py` gets the film from Stremio's own server in pieces that a phone can play. `Manager` owns all of these and builds the status that the window and phones draw.
 
 - Every command, wherever it comes from, goes through `Controls.do`. Every message comes from `situation.message`.
-- `Player.state()` is worked out, never set. Only `Vlc.turn` changes `Vlc.phase`.
+- `state()` of a screen is worked out, never set. Only `Vlc.turn` changes `Vlc.phase`.
 - Each new video or stop gets a new `Player.generation`, and work for an older one ends by itself.
 
 ## Rules from the owner
@@ -27,6 +27,7 @@ One asyncio loop, started by `main.serve`. `bridge.js` runs inside Stremio's pag
 1. **Plan first** before a big change. When something is unclear, ask.
 2. **No duplicate methods.** Before writing one, search for one that does it. Shared behaviour lives in one place: one way to pause, one to skip, one to close a video, one place that decides which message is shown. If two methods look alike, merge them in the same change.
 3. **VLC opens when someone picks a TV. It closes when the app closes, or when someone picks "This PC" again. In between it never closes.** Every start of the app begins on "This PC", and nothing on a TV is touched before someone picks it. Only a person changes which TV is picked. Skipping, another audio track, other subtitles, the next episode: never leave VLC. If VLC crashes, open it again at the same spot. One exception: when VLC doesn't say within 12 seconds that it closed a video, it hangs. Then the app goes to the home screen and opens it again.
+   Picking a phone never opens VLC. A phone that locks, or whose page closes, pauses the film and keeps its spot. It stays picked.
 4. **The laptop wins.** What is done on the laptop overrides the phone and the TV remote.
 5. The app never starts by itself, also not with Windows, and never runs in the background. It opens Stremio. Stremio's own shortcuts open it too, if the owner chose that. Closing Stremio closes everything: the video, VLC and the app. Minimizing, a dropped link and an update of Stremio don't.
 6. Safe, and only on the home network, and only once someone picks a TV, looks for one or connects a phone (`Manager.use_network`). Never make anything reachable from outside, and never open the controls to a device that isn't paired.
@@ -116,6 +117,10 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - aiohttp rewrites links (`%28` becomes `(`) and calls itself Python. Servers can refuse that with a 403. Ask for the links of add-ons with `media.fetch`, and make sessions with `media.new_session`.
 - Stremio's page has several fibers and state shapes; `videoState` in `bridge.js` searches for them. A change there can only be checked in the real Stremio, so keep those small and tell the owner that it is unchecked.
 - Stremio has rules for every `div`, such as `overflow: hidden`. They also hold for the outer element of our layers and win from `:host`, so its place is written in `style` (`layer` in `panel.js`).
+- A phone only lets a film play by itself in an element that someone tapped before. Never replace the film element in `phone.html`, also not for the next episode.
+- A film element also pauses by itself: for another film, a skip, the end, and when the phone locks. Look a moment later whether it was a person (`watch.js`).
+- Stremio's converter answers with an error for a piece that it gives up after a skip. One error ends the film on a phone, so `Converter.read` asks again.
+- Apple plays no HEVC that is called `hev1`, only `hvc1`. An iPad says that it is a Mac.
 - PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.
 
 More of these, with what was tried and rejected, are at the end of [docs/plan-1.2.0.md](docs/plan-1.2.0.md).

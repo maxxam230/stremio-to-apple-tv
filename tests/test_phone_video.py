@@ -325,6 +325,28 @@ class Safe(OnAPhone):
         self.assertIsNone(phone.screen.task)
 
 
+class FirstOfAll(OnStage):
+    async def test_a_phone_before_any_tv(self):
+        """After a start the app isn't on the network, so a phone can only come after someone asked for that."""
+        s = await self.set()
+        s.follower.chosen = "pc"
+        s.link_stremio()
+        self.assertEqual(s.manager.panel()["phones"], "")  # nobody has one
+        phone = await FakePhone(s).open()
+        phone.sleep()
+        await phone.say(bye=True)
+        s.manager.on_network.clear()
+        joined = mock.AsyncMock()
+        with mock.patch.object(s.manager, "join_network", joined):
+            self.assertEqual(s.manager.panel()["phones"], "ask")
+            self.assertFalse(joined.called)
+            await s.stremio("phones")
+        self.assertTrue(joined.called)
+        self.assertEqual(s.manager.panel()["phones"], "wait")
+        await phone.say()
+        self.assertEqual((s.manager.panel()["phones"], [t["name"] for t in s.manager.panel()["tvs"]]), ("", ["TV", "iPhone"]))
+
+
 class Names(OnAPhone):
     async def test_a_name_of_its_own(self):
         s, phone = await self.open()

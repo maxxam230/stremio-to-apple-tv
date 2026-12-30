@@ -72,6 +72,7 @@ if (window === window.top && window.__tv && !window.__panel) {
     .menu > button[aria-checked=true] b { font-weight: 700; }
     .menu hr { border: 0; border-top: 1px solid #ffffff1f; margin: 8px; }
     .line { padding: 12px; } .line p { margin: 4px 0 12px; color: var(--foreground-color-secondary, #ffffff99); font-size: 14px; line-height: 1.4; }
+    .hint { color: var(--foreground-color-secondary, #ffffff99); font-size: 14px; line-height: 1.4; }
     .menu .mark { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 2px solid currentColor; opacity: .5; }
     .menu [aria-checked=true] .mark { background: var(--accent-background-color, var(--accent-color, #7b5bf5)); border-color: transparent; opacity: 1; }
     .menu .mark.new { background: var(--warning-color, #ffad6c); border-color: transparent; opacity: 1; }
@@ -128,11 +129,20 @@ if (window === window.top && window.__tv && !window.__panel) {
       b.setAttribute('aria-checked', id === data.target);
       return b;
     };
+    // After a start no phone can connect until someone wants one, because the app isn't on the network yet.
+    const phones = () => {
+      if (data.phones === 'wait') return [el('p', 'line hint', 'Open the page on your phone. Then it shows up here.')];
+      if (data.phones !== 'ask') return [];
+      const b = row(drawing('phone'), 'Watch on a phone', { type: 'phones' });
+      b.onclick = () => say({ type: 'phones' }); // the menu stays open, because it says what to do next
+      return [b];
+    };
     const line = m.button || m.problem ? [el('div', 'line', [el('strong', '', m.title), el('p', '', m.text), ...(m.button ? [fix(m)] : [])]), el('hr')] : [];
     menu.replaceChildren(
       ...line,
       place('pc', 'This PC'),
       ...data.tvs.map((t) => place(t.id, t.name, t.kind === 'phone')),
+      ...phones(),
       el('hr'),
       ...(data.again ? [row(drawing('forward'), 'No picture? Start again', { type: 'again' })] : []),
       row(data.update ? el('i', 'mark new') : drawing('settings'), data.update ? 'Apple TV settings: update ready' : 'Apple TV settings', { type: 'settings' }),

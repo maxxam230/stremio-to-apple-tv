@@ -6,8 +6,9 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | --- | --- | --- | --- |
 | A message, or the button under it | `situation.py`: `message`. The facts for it come from `Manager.message`. | `test_situation.py` | The first situation that applies wins, so the order counts. A phone only gets the button for `play`. |
 | A button inside Stremio | `panel.js`. What it may send: `SAYS` and `Follower.pressed`. What it shows: `Manager.panel`. | `test_panel.py`, `test_inside_stremio.py`, and by hand `real_stremio.py` | Only add layers of our own, and in the player only inside Stremio's player. Put their place in `style`, because Stremio's rules for a `div` win from `:host`. |
+| The Status tab | `connections.py`. It is drawn by `drawConnections` in `window.js`. | `test_status.py` | Only say what is known already. Never open or search something for it. |
 | A button in the window | `window.html`, `window.css`, `window.js`, and `window.py`: `routes`, `manage` when it isn't about the video | `test_app.py` | |
-| A button on the phone | `phone.html`, `phone.css`, `phone.js` | `test_app.py`: `Window`, `Phone` | What a phone may do is in `phone.py`: `CONTROLS`. |
+| A button on the phone | `phone.html`, `phone.css`, `phone.js`. About the film itself: `watch.js`. | `test_app.py`: `Window`, `Phone`, and `test_watch.py` | What a phone may do is in `phone.py`: `CONTROLS`. |
 | When the app goes on the home network | `Manager.use_network`, and `join_network` in `main.py` | `test_home_network.py` | Never before someone wants a TV or a phone. |
 | When our window opens by itself | `Manager.needs_window` | `test_inside_stremio.py`: `OurWindow` | |
 | When the app stops | `Follower.is_closed`, `main.until_closed` | `test_inside_stremio.py`: `Closing` | Minimizing or a dropped link must not stop it. |
@@ -15,12 +16,15 @@ For whoever changes the app. [architecture.md](architecture.md) says how it work
 | A colour | `window.css` or `phone.css`, at the top under `:root`. Inside Stremio: `panel.js`, from Stremio's own variables. | | `PAIR_PAGE` in `phone.py` has its own. |
 | What a command does | `controls.py`: `Controls.do`, and then the same name in `Follower` and `Player` | `test_in_charge.py` | Both have it: `Follower` for a video from Stremio, `Player` for any other. |
 | Who wins when two people press something | `controls.py`: `CLASHES`, `IN_CONTROL`. `Player.insist` for the TV remote. | `test_in_charge.py`: `TheLaptopWins`, `Paused` | VLC also pauses by itself. That is not a person. |
-| Which TV is chosen | `follow.py`: `chosen`, `target`, `choose` | `test_starting.py`: `ThisPc` | Every start begins on this PC. |
+| What every screen does the same | `screen.py` | all that play | `Player` and `PhonePlayer` build on it. Put something there only when it is the same for both. |
+| How a phone plays the video | `phone_player.py` for what it should do, `watch.js` for doing it | `test_phone_video.py`, `test_watch.py` | Never make a second film element: a phone only plays in one that was tapped. |
+| What a phone gets of a film | `converter.py` | `test_phone_video.py`: `Choices`, `Safe` | The phone may never decide what Stremio's server is asked. |
+| Which TV or phone is chosen, and which ones are in the list | `follow.py`: `chosen`, `target`, `choose`. The list: `Manager.listed`. | `test_starting.py`: `ThisPc` | Every start begins on this PC. |
 | Skipping | `Player.skip` and `go`, `Vlc.seek` and `gather` | `test_skipping.py` | Moving before VLC knows the length crashes it. |
-| Subtitles | `links.py`: `subtitles`. Which ones: `info_loop` in `follow.py`, from `info` in `bridge.js`. | `test_audio_and_subtitles.py` | Only a link to VLC can carry them. |
+| Subtitles | `links.py`: `subtitles`, and `webvtt_for` for a phone. Which ones: `info_loop` in `follow.py`, from `info` in `bridge.js`. | `test_audio_and_subtitles.py` | Only a link to VLC can carry them. |
 | Audio tracks | `links.py`: `pick_track`. In the file: `Source.only_audio` in `media.py`. | `test_audio_and_subtitles.py`, `test_app.py` | Never change the length of a file while sending it. |
 | Loading ahead | `media.py`: `Source`, with `AHEAD` and `KEEP` | `test_app.py` | Ask for links with `media.fetch`. |
-| When VLC opens and closes | `Manager.warm_up`, `Manager.leave_tvs`, `Player.prepare`, `Player.leave` | `test_stopping.py`: `StaysOpen` | Rule 3 in `CLAUDE.md`. |
+| When VLC opens and closes | `Manager.warm_up`, `Manager.leave_screens`, `Player.prepare`, `Player.leave` | `test_stopping.py`: `StaysOpen` | Rule 3 in `CLAUDE.md`. |
 | Closing one video before the next | `Player.close_video`, `Vlc.clear` | `test_switching.py`, `test_stopping.py`, `test_audio_and_subtitles.py`: `SlowToClose` | Read the traps in `CLAUDE.md` first. |
 | The end of a video | `Player.is_almost_over` and `finish`, called by `Follower.tell` | `test_stopping.py`: `TheEnd` | A video that runs out leaves the next one without a picture. |
 | What happens after this PC slept | `Manager.notice_sleep`, `Vlc.woke`, `Player.go_on`, `Follower.take_up` | `test_asleep.py` | Nothing opens or plays before someone presses play. |
