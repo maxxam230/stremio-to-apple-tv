@@ -4,6 +4,7 @@ A phone's browser can't play most files. Stremio's server cuts a film into small
 converts the picture or the sound when that phone can't play them. It listens on this PC only, so a phone never talks to it:
 the phone asks this app for a piece, and this app decides what the server gets to hear.
 """
+import asyncio
 import re
 import secrets
 from urllib.parse import urlencode
@@ -19,6 +20,7 @@ import stremio
 PLAYLIST = re.compile(r"(?:master|video0|audio\d{1,2})\.m3u8")
 PIECE = re.compile(r"(?:video0|audio\d{1,2})/(?:init\.mp4|segment\d{1,6}\.m4s)")
 VIDEO, SOUND = ("h264", "hevc", "vp9"), ("aac", "ac3", "eac3")  # what a phone may say that it can play
+AGAIN = 0.2, 0.5, 1, 2  # seconds before asking again. After a skip the server gives up a piece that is on its way.
 SMOOTH, BEST = 1920, 3840  # how wide the picture may be when it has to be converted
 
 
@@ -27,6 +29,7 @@ class Converter:
 
     def __init__(self, session, link, can, best=False, track=0):
         self.session, self.track = session, track  # which audio track: 0 is the first
+        self.stopped = False
         self.token = secrets.token_hex(12)  # for the addresses of the phone
         self.at = f"{stremio.SERVER}/hlsv2/{secrets.token_hex(8)}"
         # The server forgets a film after two minutes without a question. So it gets all of this every time.
@@ -44,19 +47,30 @@ class Converter:
             return await self.playlist(path)
         if not PIECE.fullmatch(path):
             raise web.HTTPNotFound()
+        data = await self.read(path)
         if path == "video0/init.mp4":
-            return await self.beginning(path)
-        return await media.relay(self.session, f"{self.at}/{path}?{self.query}", request)
+            # Apple only plays HEVC that is called hvc1, and the server writes hev1. The difference is where some settings
+            # are, and in files from the internet these are in the place for hvc1 too.
+            data = data.replace(b"hev1", b"hvc1", 1)
+        return web.Response(body=data, content_type="video/mp4", headers={"Cache-Control": "no-store"})
 
-    async def text(self, path):
-        async with self.ask(path) as r:
-            if r.status != 200:
-                raise web.HTTPBadGateway()
-            return await r.text()
+    async def read(self, path):
+        """A piece from the server. One error would end the film on the phone, so ask again a few times."""
+        for wait in (*AGAIN, None):
+            try:
+                async with self.ask(path) as r:
+                    if r.status == 200:
+                        return await r.read()
+            except (aiohttp.ClientError, TimeoutError, OSError) as e:
+                if wait is None:
+                    base.log("Phones: the converter doesn't answer:", base.describe(e))
+            if self.stopped or wait is None:
+                raise web.HTTPNotFound()
+            await asyncio.sleep(wait)
 
     async def playlist(self, path):
         """A list of pieces. The server writes its whole question behind each address, and a phone doesn't need that."""
-        text = re.sub(r'\?[^"\n]*', "", await self.text(path))
+        text = re.sub(r'\?[^"\n]*', "", (await self.read(path)).decode())
         return web.Response(text=self.only_this_track(text) if path == "master.m3u8" else text, content_type="application/vnd.apple.mpegurl", headers={"Cache-Control": "no-store"})
 
     def only_this_track(self, text):
@@ -69,17 +83,9 @@ class Converter:
         lines.append("#EXT-X-STREAM-INF:BANDWIDTH=8000000" + (',AUDIO="audio"' if tracks else ""))
         return "\n".join([*lines, "video0.m3u8", ""])
 
-    async def beginning(self, path):
-        """The first piece says how the picture was made. Apple only plays HEVC that is called hvc1, and the server writes
-        hev1. The difference is where some settings are, and in files from the internet these are in the place for hvc1 too."""
-        async with self.ask(path) as r:
-            if r.status != 200:
-                raise web.HTTPBadGateway()
-            data = await r.read()
-        return web.Response(body=data.replace(b"hev1", b"hvc1", 1), content_type="video/mp4")
-
     async def stop(self):
         """Let the server stop converting. It would go on for two minutes otherwise."""
+        self.stopped = True
         try:
             async with self.ask("destroy"):
                 pass

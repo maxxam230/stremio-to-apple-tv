@@ -253,9 +253,13 @@ h1 {
   width: 100%;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 13px 14px;
   border-radius: 12px;
   text-align: left;
+}
+.opt span {
+  text-align: right;
 }
 .opt[aria-pressed='true'] {
   background: var(--accent);

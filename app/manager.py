@@ -12,6 +12,7 @@ from zeroconf import ServiceStateChange
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
 
 import base
+import connections
 import desktop
 import phone
 import shortcuts
@@ -60,6 +61,7 @@ class Manager:
         self.on_network, self.joining = asyncio.Event(), asyncio.Lock()
         self.began, self.closing, self.quitting, self.released = time.monotonic(), False, False, False
         self.looked = time.monotonic()  # when it was last seen that this PC is awake
+        self.kind, self.kind_at = "", -99.0  # how this PC is on the network
         self.awake = False  # whether Windows was asked to stay awake
         self.pinned = False  # whether Stremio is pinned to the taskbar, where its shortcut can't be changed
         self.console = Console()
@@ -271,6 +273,13 @@ class Manager:
                 "video": None if info is None else {k: info.get(k) for k in ("name", "season", "episode", "episodeTitle", "background")},
                 "again": bool(f.session and f.session.stage in ("loading", "playing")), "update": self.updates.waiting()}
 
+    def network_kind(self):
+        """Wi-Fi or cable. Windows needs a moment to say that, and the window asks ten times a second."""
+        now = time.monotonic()
+        if now - self.kind_at > 5:
+            self.kind, self.kind_at = base.network_kind(), now
+        return self.kind
+
     def status(self):
         """Everything the window draws. Phones get a part of it, through Phones.status."""
         added = {p.tv["identifier"] for p in self.players}
@@ -293,7 +302,8 @@ class Manager:
             "tvs": [p.row() for p in self.players],
             "found": [{"identifier": i, "name": d.name, "version": d.device_info.version, "address": str(d.address), "added": i in added} for i, d in self.found.items()],
             **self.updates.status(),
-            "phones": [{"id": p["id"], "name": p["name"]} for p in self.phones.paired],
+            "phones": [{"id": p.id, "name": p.name, "here": p.here} for p in self.phones.screens],
+            "connections": connections.rows(self),
             "log": list(RECENT),
             "logged": base.logged,
             "panel": follower.panel,

@@ -7,7 +7,7 @@ import asyncio
 import re
 import string
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from urllib.parse import quote, urlsplit
 
 import aiohttp
@@ -69,6 +69,7 @@ class Source:
         self.patches = {}  # byte position -> value
         self.audio = None  # what audio_tracks found
         self.stamp = time.monotonic()
+        self.sent = deque()  # how much went out lately, as (when, bytes)
 
     # -- from the internet -------------------------------------------------------
     def request(self, start, end=""):
@@ -238,11 +239,28 @@ class Source:
                 await out.write(part)
                 at += len(part)
                 self.at, self.stamp = at, time.monotonic()
+                self.count(len(part))
         except (ConnectionError, asyncio.CancelledError):
             pass  # the TV skipped or stopped
         finally:
             await reader.aclose()
         return out
+
+    WINDOW = 10  # seconds that the speed is taken over, because a player asks for a lot at once and then waits
+
+    def count(self, size):
+        now = time.monotonic()
+        if self.sent and now - self.sent[-1][0] < 0.5:
+            self.sent[-1][1] += size  # so that the list stays short
+        else:
+            self.sent.append([now, size])
+        while now - self.sent[0][0] > self.WINDOW:
+            self.sent.popleft()
+
+    def rate(self):
+        """How many bytes a second went out lately."""
+        now = time.monotonic()
+        return sum(size for when, size in self.sent if now - when <= self.WINDOW) / self.WINDOW
 
     def loaded(self):
         """How far the video is loaded without a gap, as a part of the whole file."""

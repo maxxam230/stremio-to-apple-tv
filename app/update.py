@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from asyncio import sleep
 from pathlib import Path
 
@@ -172,6 +173,7 @@ class Updates:
         self.session, self.is_playing, self.stop_video, self.start = session, is_playing, stop_video, start
         self.newer = None  # the newer version, as read_release gives it
         self.setup = None  # the installer of this version, when this is the single .exe
+        self.reached, self.reached_at = None, ""  # whether GitHub answered the last time, and when that was
         self.progress = None  # how much of it is downloaded, from 0 to 1
 
     def status(self):
@@ -193,6 +195,7 @@ class Updates:
             text = f"Version {self.newer['version']} is ready" if self.newer else "You have the newest version"
         except Exception as e:
             text = f"Could not reach GitHub: {reason(e)}"
+        self.reached, self.reached_at = not text.startswith("Could not"), time.strftime("%H:%M")
         log(f"version {VERSION}.", text)
         return {"text": text}
 

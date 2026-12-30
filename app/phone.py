@@ -27,7 +27,7 @@ from window import HEADERS
 
 CODE_LIFE = 600
 MAX_PICTURE = 8 * 1024 * 1024
-KINDS = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android phone"))
+KINDS = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Macintosh", "iPad"), ("Android", "Android phone"))  # an iPad says that it is a Mac
 CONTROLS = {"pause", "play", "skip", "seek", "stop", "reload", "next", "subs", "delay", "audio"}
 
 PAIR_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Stremio remote</title>

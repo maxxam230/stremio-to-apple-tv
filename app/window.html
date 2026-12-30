@@ -39,6 +39,7 @@
       <div class="tabs" role="tablist" id="tabs">
         <button role="tab" id="tab-tvs">Apple TVs</button>
         <button role="tab" id="tab-phones">Phones</button>
+        <button role="tab" id="tab-status">Status</button>
         <button role="tab" id="tab-updates">Updates<i class="dot" id="dot" hidden></i></button>
         <button role="tab" id="tab-help">Help</button>
       </div>
@@ -48,10 +49,14 @@
         <button class="b wide" id="scan">Find Apple TVs</button>
       </div>
       <div role="tabpanel" id="page-phones" hidden>
-        <p>Use an iPhone or Android phone as the remote. Everyone can connect their own.</p>
+        <p>Use an iPhone, iPad or Android phone as the remote, or watch on it. Everyone can connect their own.</p>
         <div id="phones"></div>
         <button class="b wide" id="invite">Connect a phone</button>
         <p class="error" id="inviteError" role="alert"></p>
+      </div>
+      <div role="tabpanel" id="page-status" hidden>
+        <p>How every connection is doing right now.</p>
+        <div id="connections"></div>
       </div>
       <div role="tabpanel" id="page-updates" hidden>
         <div class="tv">

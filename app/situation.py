@@ -39,7 +39,8 @@ STREMIO = {
 
 
 def capital(name):
-    return name[:1].upper() + name[1:]
+    """For the beginning of a sentence. A name of its own stays as it is, such as iPhone."""
+    return "This phone" if name == "this phone" else name
 
 
 def message(f, phone=False):

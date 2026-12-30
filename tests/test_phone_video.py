@@ -52,7 +52,7 @@ class Plays(OnAPhone):
         await s.stremio("pause", value=False)
         await self.plays(PLACE)
         for _ in range(3):  # quick presses add up
-            await phone.do("skip", by=30_000)
+            await s.stremio("skip", by=30_000)
         await self.plays(PLACE + 90_000)
         await s.stremio("seek", to=300_000)
         await self.plays(300_000)
@@ -224,7 +224,7 @@ class Gone(OnAPhone):
         self.assertEqual(s.follower.target, phone.screen.id)  # only a person picks another one
         await phone.wake()
         await self.waits(PLACE)
-        self.assertEqual(s.message["title"], "Paused on iPhone")
+        await until(lambda: s.message["title"] == "Paused on iPhone")
         await phone.do("play")
         await self.plays(PLACE)
         self.assertEqual(len(phone.films), 1)

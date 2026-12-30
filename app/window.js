@@ -1,7 +1,8 @@
-// The window on this PC: Apple TVs, phones, updates and help. What plays is shown in Stremio itself.
+// The window on this PC: Apple TVs, phones, how the connections are doing, updates and help. What plays is shown in Stremio itself.
 {
   let s = null,
     coding = null,
+    renaming = '',
     message = '';
   const manage = (body) => post('manage', body);
   const control = (body) => post('controls/do', { ...body, tv: s && s.now && s.now.tv }).catch((e) => text('more', e.message));
@@ -40,6 +41,12 @@
     );
     drawPhones();
     drawList();
+    drawConnections();
+  }
+  function drawConnections() {
+    if ($('page-status').hidden || !changed('connections', s.connections)) return;
+    const row = (c) => el('div', [el('i', '', { className: 'light ' + c.state }), el('div', [el('strong', c.name), el('span', c.text)])], { className: 'tv' });
+    $('connections').replaceChildren(...s.connections.map(row));
   }
 
   let asked = false,
@@ -89,14 +96,39 @@
       text('qrTitle', 'Your phone is connected');
       text('qrText', 'Tip: add the page to the phone’s home screen, so it opens like an app. It stays connected.');
     }
+    if (renaming && $('phones').querySelector('form')) return; // someone is typing
     if (!changed('phones', s.phones)) return;
+    const redraw = () => {
+      $('phones').replaceChildren();
+      drawn.phones = '';
+      drawPhones();
+      const i = $('phones').querySelector('input');
+      if (i) i.select();
+    };
+    const rename = (p) => {
+      const input = el('input', '', { value: p.name, maxLength: 30, autocomplete: 'off' });
+      input.setAttribute('aria-label', 'Name of this phone');
+      const form = el('form', [input, el('button', 'Save', { className: 'b main' })], { className: 'code' });
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        await manage({ do: 'name_phone', id: p.id, name: input.value }).catch((x) => text('inviteError', x.message));
+        renaming = '';
+        redraw();
+      };
+      return form;
+    };
     const row = (p) => {
       const remove = async (e) => {
         e.target.disabled = true;
         await manage({ do: 'remove_phone', id: p.id }).catch((x) => text('inviteError', x.message));
       };
-      const name = el('div', [el('strong', p.name), el('span', 'Can control the video')]);
-      return el('div', [name, el('button', 'Remove', { className: 'b', onclick: remove })], { className: 'tv' });
+      if (renaming === p.id) return rename(p);
+      const name = el('div', [el('strong', p.name), el('span', p.here ? 'Connected' : 'Open its page to connect')]);
+      const edit = () => {
+        renaming = p.id;
+        redraw();
+      };
+      return el('div', [name, el('button', 'Rename', { className: 'b', onclick: edit }), el('button', 'Remove', { className: 'b', onclick: remove })], { className: 'tv' });
     };
     $('phones').replaceChildren(...s.phones.map(row));
   }
@@ -205,7 +237,7 @@
     }
   }
   setInterval(log, 1000);
-  const TABS = ['tvs', 'phones', 'updates', 'help'];
+  const TABS = ['tvs', 'phones', 'status', 'updates', 'help'];
   function tab(name) {
     for (const t of TABS) {
       $('page-' + t).hidden = t !== name;
@@ -213,6 +245,7 @@
       $('tab-' + t).tabIndex = t === name ? 0 : -1;
     }
     if (name === 'help') log();
+    if (name === 'status' && s) drawConnections();
   }
   async function scan() {
     tab('tvs');

@@ -102,7 +102,8 @@
     $('ready').hidden = !!n;
     const art = n ? web(info.background) || web(info.poster) : '',
       here = watch.is();
-    $('film').hidden = $('tools').hidden = $('quality').hidden = !here;
+    $('film').hidden = $('tools').hidden = !watch.visible();
+    $('quality').hidden = !here;
     if (here && changed('name', [info.name, info.season, info.episode, art])) watch.name(info, art);
     text('qualityName', watch.best ? 'Best' : 'Smooth');
     if (changed('art', [art, !!n])) {

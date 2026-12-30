@@ -22,6 +22,9 @@ const watch = (() => {
     failed = false,
     pausing = false, // we paused it ourselves
     hold = 0, // until then, someone's own tap counts more than the task, because the PC may not know it yet
+    unlocked = 0, // when a button of ours let it play, which the PC hears already
+    playing = false, // we let it play ourselves
+    pressed = 0, // when it last paused or went on without us
     empty = 0; // since when it plays without a picture
 
   // -- what this phone can play ---------------------------------------------------
@@ -57,6 +60,7 @@ const watch = (() => {
     const dark = task && !video.paused && video.readyState > 2 && !video.videoWidth;
     empty = dark ? empty || Date.now() : 0;
     if (empty && Date.now() - empty > 3000 && !failed) failed = true;
+    if (task) follow(task); // also when nothing new came from the PC, for example after it refused a pause
     if (Date.now() - told > (task && !video.paused ? 900 : 3900)) say();
   }, 500);
 
@@ -66,7 +70,7 @@ const watch = (() => {
     jumped = t.jump.number;
     start = jumped ? t.jump.to : t.at;
     blocked = failed = false;
-    empty = hold = 0;
+    empty = hold = pressed = 0;
     pausing = true; // another film pauses the element
     video.src = t.video;
     video.load();
@@ -91,6 +95,7 @@ const watch = (() => {
   function play() {
     const now = number;
     pausing = false;
+    playing = true;
     const answer = video.play();
     if (!answer) return;
     answer.then(
@@ -101,6 +106,7 @@ const watch = (() => {
         }
       },
       (e) => {
+        playing = false;
         if (e.name !== 'NotAllowedError' || now !== number) return; // replaced by another film, or by a pause
         blocked = true;
         say();
@@ -113,20 +119,18 @@ const watch = (() => {
     video.pause();
   }
   function stop() {
-    if (number) {
-      pause();
-      captions('');
-      video.removeAttribute('src');
-      video.load();
-    }
+    if (!number) return;
+    pause();
+    captions('');
     number = 0;
     start = null;
     blocked = failed = false;
+    show();
     leaveLater();
   }
   function follow(next) {
     task = next && next.page === page ? next : null;
-    app.classList.toggle('watching', !!task);
+    app.classList.toggle('watching', visible());
     if (!task) return stop();
     clearTimeout(leaving);
     if (task.number !== number) load(task);
@@ -138,7 +142,8 @@ const watch = (() => {
       say();
     }
     if (video.paused === task.paused) hold = 0;
-    if (Date.now() > hold && !failed) {
+    // Someone who just pressed a button of the phone goes first: the PC hears that in a moment.
+    if (Date.now() > hold && !failed && Date.now() - pressed > 600) {
       if (task.paused && !video.paused) pause();
       if (!task.paused && video.paused && !blocked && !video.ended && !document.hidden) play();
     }
@@ -157,15 +162,25 @@ const watch = (() => {
     });
   };
   video.addEventListener('loadedmetadata', begin);
+  // Whether the film stands still although it should play, and nothing else explains that.
+  const stopped = () => task && !task.paused && video.paused && start === null && !video.ended && !failed && !blocked && video.readyState > 1;
   video.addEventListener('pause', () => {
-    // At the end it pauses too, and a phone that locks pauses it as well. Then the film waits, just like after a tap.
-    if (task && !pausing && !video.ended && start === null && !task.paused) person('pause');
+    const film = number,
+      ours = pausing;
     pausing = false;
+    if (!ours) pressed = Date.now();
     say();
+    // Another film, a skip and the end pause it for a moment too, so look again.
+    if (!ours) setTimeout(() => film === number && Date.now() > hold && stopped() && person('pause'), 250);
   });
   video.addEventListener('play', () => {
-    pausing = false;
-    if (task && task.paused && start === null) person('play');
+    const film = number,
+      ours = playing || Date.now() - unlocked < 500;
+    pausing = playing = false;
+    if (ours) return;
+    pressed = Date.now();
+    // The PC may have paused it just now, and this page may not know that yet. So look a moment later.
+    setTimeout(() => film === number && Date.now() > hold && task && task.paused && !video.paused && person('play'), 300);
   });
   for (const kind of ['playing', 'waiting', 'seeking', 'seeked', 'ended'])
     video.addEventListener(kind, () => {
@@ -180,7 +195,7 @@ const watch = (() => {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return say();
     // It was locked. If nobody could tell the PC that the film stopped, do that now, or it would jump into play.
-    if (task && !task.paused && video.paused && start === null && !video.ended) person('pause');
+    if (stopped()) person('pause');
     say();
   });
   addEventListener('pagehide', () => {
@@ -197,9 +212,15 @@ const watch = (() => {
     else if (video.webkitDisplayingFullscreen) video.webkitExitFullscreen();
   };
   // The next episode follows a moment after the last one, and stays in full screen.
+  const visible = () => !!task || full();
   const leaveLater = () => {
     clearTimeout(leaving);
-    leaving = setTimeout(() => !task && leave(), 8000);
+    leaving = setTimeout(() => {
+      if (task) return;
+      leave();
+      video.removeAttribute('src');
+      video.load(); // gives the memory back
+    }, 8000);
   };
   function enter() {
     // An iPhone only knows full screen for the film itself, with Apple's own buttons.
@@ -255,15 +276,11 @@ const watch = (() => {
   app.addEventListener('pointerdown', (e) => e.target.closest('button, input') && wake());
 
   // This tap is what the browser waited for.
-  const tap = () => {
+  $('tap').onclick = () => {
     blocked = false;
     show();
     play();
     enter();
-  };
-  $('tap').onclick = () => {
-    tap();
-    if (task && task.paused) person('play');
   };
 
   // The phone's lock screen and headphones
@@ -295,8 +312,10 @@ const watch = (() => {
     size,
     say,
     is: () => !!task,
+    visible, // the film stays in full screen for a moment between two episodes
     /** Someone picked this phone with a tap. Use it to unlock the element, and for full screen when a film is coming. */
     unlock(coming) {
+      unlocked = Date.now();
       const answer = video.play();
       if (answer) answer.catch(() => {});
       if (coming) enter();
