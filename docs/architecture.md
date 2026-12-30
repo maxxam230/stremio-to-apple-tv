@@ -148,7 +148,7 @@ When Stremio's page still has a video but the app doesn't, `Follower.take_up` ta
 
 **A film on this PC, on the phone.** Stremio plays that one itself. While a phone has its page open, `ThisPc.look` asks the page every 0.6 seconds what plays (`tv.pcSays` in `bridge.js`), and `Phones.status` shows it like a film on a TV. A command goes through `Controls.do` to `ThisPc`, and through `tv.pcDo` to Stremio's own player. The page counts what someone does there, so that the laptop wins. Our own window doesn't show it.
 
-**The audio track goes along.** To the PC in the command that opens the film (`aid`), and from the PC in what `begin` says to the app. A track that is picked in the window or on a phone is saved in Stremio too (`remember` in `bridge.js`), because Stremio picks the saved one again for each new screen.
+**The audio track goes along.** To the PC as soon as its player says which tracks there are (`tv.wants` in `bridge.js`), and from the PC once the app has found the tracks (`tv.state`). A track that is picked in the window or on a phone goes through the function of Stremio's own audio menu (`tv.audio`), because Stremio changes any other one back for each new screen.
 
 **The Status tab.** `connections.rows` puts into words what is known about Stremio, the home network, the internet, each TV and phone, and the video: how fast it goes (`Source.rate`) and how much is loaded ahead. It never opens or searches anything to find out. Only the window on this PC gets it.
 

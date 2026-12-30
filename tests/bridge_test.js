@@ -1,10 +1,10 @@
 // Runs app/bridge.js with a stand-in for Stremio's page and its PC player: node tests/bridge_test.js
 const fs = require('fs'), path = require('path'), assert = require('assert');
-const sent = [], heard = {}, listeners = [], lengths = [], told = [];
+const sent = [], heard = {}, listeners = [], lengths = [], told = [], page = [];
 const webview = { postMessage: text => sent.push(JSON.parse(text).args), addEventListener: (_, cb) => listeners.push(cb), removeEventListener() {} };
 const window = { chrome: { webview }, addEventListener() {}, tvSend: text => told.push(JSON.parse(text)) };
 window.top = window;
-new Function('window', 'location', 'document', fs.readFileSync(path.join(__dirname, '..', 'app', 'bridge.js'), 'utf8'))(window, { hash: '#/player' }, { querySelectorAll: () => [] });
+new Function('window', 'location', 'document', fs.readFileSync(path.join(__dirname, '..', 'app', 'bridge.js'), 'utf8'))(window, { hash: '#/player' }, { querySelectorAll: () => page });
 window.chrome.webview.addEventListener('message', e => { const [name, value] = JSON.parse(e.data).args; if (name === 'mpv-prop-change') { heard[value.name] = value.data; if (value.name === 'duration') lengths.push(value.data); } });
 const send = (method, ...params) => window.chrome.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [method, params] }));
 const tv = window.__tv, on = { on: true, id: null };
@@ -56,7 +56,15 @@ assert.strictEqual(heard.aid, 1);
 send('mpv-set-prop', 'aid', '2');
 sent.length = 0;
 tv.state({ on: false, here: true });
-assert.deepStrictEqual(sent[0], ['mpv-command', ['loadfile', 'http://127.0.0.1/film.mkv', 'replace', '-1', 'start=+90,aid=2']], 'to the PC');
+assert.deepStrictEqual(sent[0], ['mpv-command', ['loadfile', 'http://127.0.0.1/film.mkv', 'replace', '-1', 'start=+90']], 'to the PC, with nothing else in its options');
+assert.deepStrictEqual(sent.filter(([, [name]]) => name === 'aid'), [], 'it has no tracks yet');
+sent.length = 0;
+pcHears('track-list', []); pcHears('aid', 1); pcHears('track-list', tracks);
+assert.deepStrictEqual(sent, [['mpv-set-prop', ['aid', '2']]], 'and then the track');
+pcHears('track-list', tracks);
+assert.strictEqual(sent.length, 1, 'only once');
+send('mpv-set-prop', 'aid', '2');
+assert.strictEqual(tv.touched, 0, 'Stremio does that by itself then');
 pcHears('aid', 2); told.length = 0;
 assert.ok(tv.move());
 tv.state({ on: true, id: tv.load.id, time: 95000, duration: 600000, paused: false, loading: false, tracks });
@@ -82,6 +90,17 @@ assert.deepStrictEqual(sent, [['mpv-set-prop', ['pause', true]], ['mpv-set-prop'
 tv.began = 0;
 send('mpv-set-prop', 'pause', false);
 assert.strictEqual(JSON.parse(tv.pcSays()).touched, 1, 'someone at the PC did that');
+send('mpv-command', 'loadfile', 'http://127.0.0.1/after.mkv', 'replace', '-1');
+pcHears('track-list', tracks);
+assert.strictEqual(JSON.parse(tv.pcSays()).track, 2, 'the PC player says nothing about a track that stays the same');
+
+// A track that a phone picks goes through the function of Stremio's own menu, because only then Stremio keeps it.
+const picked = [], hook = (memoizedState, next = null) => ({ memoizedState, next });
+const select = id => { const video = { setAudioTrack: x => picked.push(x) }; video.setAudioTrack(id); };
+page.push({ __reactContainer$x: { type: () => {}, memoizedState: hook({ current: { dispatch: a => picked.push(a) } }, hook([select, []], hook({ selectedExtraSubtitlesTrackId: null }))) } });
+tv.pick('audio', 1);
+assert.deepStrictEqual(picked, ['EMBEDDED_1']);
+page.length = 0;
 send('mpv-command', 'stop');
 assert.strictEqual(tv.pcSays(), null);
 

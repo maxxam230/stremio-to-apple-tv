@@ -7,6 +7,7 @@ import time
 
 import base
 from base import is_number, is_text, is_yes_or_no
+from screen import Screen
 
 # What the page says about its film. Times are in milliseconds. touched counts what someone did in Stremio.
 SAYS = {"time": is_number, "duration": is_number, "paused": is_yes_or_no, "loading": is_yes_or_no, "touched": is_number,
@@ -19,6 +20,7 @@ class ThisPc:
 
     id = kind = "pc"
     name = "This PC"
+    skip, volume, insist = Screen.skip, Screen.volume, Screen.insist  # the same here: this PC has its own volume, and no TV remote
     SLOW = 2  # seconds between two looks for the title and the subtitles, because that takes Stremio's page time
 
     def __init__(self, follower):
@@ -101,14 +103,5 @@ class ThisPc:
             await self.tell("seek", ms)
             self.video, self.heard = {**self.video, "time": ms}, time.monotonic()
 
-    async def skip(self, by):
-        await self.go(self.place() + by)
-
     async def reload(self):
         """There is no VLC that has to open it again."""
-
-    async def volume(self, command):
-        """This PC has its own volume."""
-
-    def insist(self, *_):
-        """No TV remote can undo a command here."""

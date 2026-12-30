@@ -121,7 +121,9 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Stremio has rules for every `div`, such as `overflow: hidden`. They also hold for the outer element of our layers and win from `:host`, so its place is written in `style` (`layer` in `panel.js`).
 - A phone only lets a film play by itself in an element that someone tapped before. Never replace the film element in `phone.html`, also not for the next episode.
 - A film element also pauses by itself: for another film, a skip, the end, and when the phone locks. Look a moment later whether it was a person (`watch.js`).
-- Stremio only remembers an audio track that is picked in its own menu, and picks the remembered one again for each new list of tracks. So `tv.pick` also saves it (`remember` in `bridge.js`).
+- Stremio only keeps an audio track that came through the function of its own menu. Any other one it changes back for each new list of tracks. So `tv.pick` calls that function (`tv.audio` in `bridge.js`).
+- Stremio's PC player takes one option with `loadfile`. With `start=+90,aid=2` it plays nothing at all, and says nothing about it. So the audio track goes there once it has its tracks (`tv.wants`).
+- Stremio's PC player only says what changes. A next film with the same audio track or pause gives no message about those.
 - An iPhone refuses `webkitEnterFullscreen` while a film loads, too long after a tap, and while it is busy with the last time. It also says `webkitDisplayingFullscreen` for the small window. So ask for `webkitPresentationMode`, and always have the film over the whole page as the other way (`enter` in `watch.js`).
 - Stremio's converter answers with an error for a piece that it gives up after a skip. One error ends the film on a phone, so `Converter.read` asks again.
 - Apple plays no HEVC that is called `hev1`, only `hvc1`. An iPad says that it is a Mac.
