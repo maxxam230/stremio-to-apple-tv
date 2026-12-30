@@ -141,7 +141,7 @@ When Stremio's page still has a video but the app doesn't, `Follower.take_up` ta
 - *When it can't.* If the phone says `failed`, or has sound but no picture, `PhonePlayer.failed` asks once more for the simplest kind (H.264 and AAC).
 - *Subtitles.* `Links.webvtt_for` makes them readable for a browser, with the delay in them. They change without opening the film again. Another audio track does open it again.
 - *One element.* A phone only lets a film play by itself in an element that was tapped before. So the page always uses the same one, and the tap on "This phone" is used for that. If a tap is still needed, the page shows a big Play button.
-- *Full screen.* On Android and an iPad the whole page goes full screen, with the same buttons. An iPhone only allows that for the film itself, with Apple's own buttons.
+- *Full screen.* On Android and an iPad the whole page goes full screen, with the same buttons. An iPhone only allows that for the film itself, with Apple's own buttons, and refuses it at times. Then the film fills the page, with ours (`enter` in `watch.js`).
 - *Two pages of one phone.* The newest one plays (`PhonePlayer.pages`).
 
 **The Status tab.** `connections.rows` puts into words what is known about Stremio, the home network, the internet, each TV and phone, and the video: how fast it goes (`Source.rate`) and how much is loaded ahead. It never opens or searches anything to find out. Only the window on this PC gets it.

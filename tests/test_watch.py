@@ -150,6 +150,53 @@ class Watch(OnStage):
         await self.js("window.dark = false")
         await until(lambda: self.phone.state() == "playing")
 
+    async def an_iphone(self, refuses="false"):
+        """Only the film can go full screen there, and the phone may refuse that."""
+        await self.js("""(() => { const v = document.querySelector('video'); window.asked = 0; window.mode = 'inline';
+          window.refuses = """ + refuses + """;
+          Object.defineProperty(document, 'fullscreenEnabled', { value: false });
+          Object.defineProperty(v, 'webkitPresentationMode', { get: () => mode });
+          v.webkitSetPresentationMode = m => { mode = m; v.dispatchEvent(new Event('webkitbeginfullscreen')); };
+          v.webkitEnterFullscreen = () => { asked++; if (refuses || v.readyState === 0) throw new DOMException('no', 'InvalidStateError');
+            v.webkitSetPresentationMode('fullscreen'); };
+          v.webkitExitFullscreen = () => { mode = 'inline'; }; })(); 1""")
+
+    FULL = "document.querySelector('.app').classList.contains('full')"
+    PRESS = "document.getElementById('full').click(); 1"
+
+    async def test_full_screen_on_an_iphone(self):
+        s = await self.plays()
+        await self.an_iphone()
+        await self.js(self.PRESS)
+        self.assertEqual(await self.js(f"[mode, {self.FULL}]"), ["fullscreen", False])
+        await self.js("mode = 'inline'; 1")  # someone closed it with Apple's own button
+        s.play_in_stremio("two")
+        await self.sees("did.filter(d => d.startsWith('src')).length === 2 && !document.querySelector('video').paused")
+        await self.js(self.PRESS)
+        await self.sees("mode === 'fullscreen'")  # at once, or when the film is there
+        await self.js("mode = 'picture-in-picture'; 1")  # that is no full screen
+        await self.js(self.PRESS)
+        self.assertEqual(await self.js("mode"), "fullscreen")
+
+    async def test_an_iphone_that_refuses_full_screen(self):
+        await self.plays()
+        await self.an_iphone("true")
+        await self.js(self.PRESS)
+        self.assertEqual(await self.js(f"[asked, {self.FULL}]"), [1, True])
+        self.assertEqual(await self.js("(r => [r.top, r.height === innerHeight])(document.getElementById('film').getBoundingClientRect())"), [0, True])
+        await self.js(self.PRESS)
+        self.assertFalse(await self.js(self.FULL))
+
+    async def test_full_screen_before_the_film_is_there(self):
+        s = await self.open()
+        await self.an_iphone()
+        await s.follower.choose(self.phone.id)
+        await self.js(self.PRESS)
+        self.assertEqual(await self.js(f"[asked, {self.FULL}]"), [0, True])
+        s.play_in_stremio()
+        await self.sees("mode === 'fullscreen'")
+        self.assertFalse(await self.js(self.FULL))
+
     async def test_titles_are_text(self):
         s = await self.plays()
         s.follower.info = {"name": "<img src=x onerror=did.push('hacked')>"}

@@ -119,6 +119,7 @@ Every test file imports `only_this_pc` first. It refuses every connection that l
 - Stremio has rules for every `div`, such as `overflow: hidden`. They also hold for the outer element of our layers and win from `:host`, so its place is written in `style` (`layer` in `panel.js`).
 - A phone only lets a film play by itself in an element that someone tapped before. Never replace the film element in `phone.html`, also not for the next episode.
 - A film element also pauses by itself: for another film, a skip, the end, and when the phone locks. Look a moment later whether it was a person (`watch.js`).
+- An iPhone refuses `webkitEnterFullscreen` while a film loads, too long after a tap, and while it is busy with the last time. It also says `webkitDisplayingFullscreen` for the small window. So ask for `webkitPresentationMode`, and always have the film over the whole page as the other way (`enter` in `watch.js`).
 - Stremio's converter answers with an error for a piece that it gives up after a skip. One error ends the film on a phone, so `Converter.read` asks again.
 - Apple plays no HEVC that is called `hev1`, only `hvc1`. An iPad says that it is a Mac.
 - PyInstaller: a new data file has to be added to `build.py`, and is found with `base.resource`.

@@ -623,6 +623,13 @@ h1 {
   background: #000;
   justify-content: flex-end;
 }
+/* When the phone has no full screen for a page, the same over the whole page */
+.phone .app.filled {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  min-height: 0;
+}
 .full .film {
   position: absolute;
   inset: 0;

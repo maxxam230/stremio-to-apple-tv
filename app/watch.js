@@ -80,6 +80,7 @@ const watch = (() => {
     if (start === null) return;
     if (start > 1000) video.currentTime = start / 1000;
     start = null;
+    applesOwn();
     say();
   }
   // Always the same element: a phone only lets one play by itself that was tapped before.
@@ -205,12 +206,24 @@ const watch = (() => {
   addEventListener('pageshow', () => say());
 
   // -- full screen, and the small window --------------------------------------------------
-  let leaving = 0;
-  const full = () => document.fullscreenElement === app || !!video.webkitDisplayingFullscreen;
+  let leaving = 0,
+    filled = false, // the film fills the page, because the phone didn't give the real full screen
+    wanted = 0; // until then, full screen may still come by itself once the film is there
+  const ours = () => document.fullscreenElement === app || filled; // full screen with our own buttons
+  // An iPhone also calls the small window full screen, so ask for the mode.
+  const apples = () => (video.webkitPresentationMode ? video.webkitPresentationMode === 'fullscreen' : !!video.webkitDisplayingFullscreen);
+  const full = () => ours() || apples();
   const leave = () => {
+    wanted = 0;
+    fill(false);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else if (video.webkitDisplayingFullscreen) video.webkitExitFullscreen();
+    else if (apples()) video.webkitExitFullscreen();
   };
+  function fill(yes) {
+    filled = yes;
+    app.classList.toggle('filled', yes);
+    drawFull();
+  }
   // The next episode follows a moment after the last one, and stays in full screen.
   const visible = () => !!task || full();
   const leaveLater = () => {
@@ -222,19 +235,38 @@ const watch = (() => {
       video.load(); // gives the memory back
     }, 8000);
   };
+  // The button always does something: a phone that refuses gets the film over the whole page.
   function enter() {
-    // An iPhone only knows full screen for the film itself, with Apple's own buttons.
-    if (app.requestFullscreen) app.requestFullscreen({ navigationUI: 'hide' }).then(turn, () => {});
-    else if (video.webkitEnterFullscreen && video.readyState > 0) video.webkitEnterFullscreen();
-    else if (video.webkitEnterFullscreen) video.addEventListener('loadedmetadata', () => video.webkitEnterFullscreen(), { once: true });
+    if (app.requestFullscreen && document.fullscreenEnabled) return app.requestFullscreen({ navigationUI: 'hide' }).then(turn, () => fill(true));
+    fill(true);
+    wanted = Date.now() + 5000;
+    applesOwn();
+    if (!task) leaveLater(); // no film may come
   }
-  const turn = () => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {});
-  document.addEventListener('fullscreenchange', () => {
-    app.classList.toggle('full', full());
-    $('full').innerHTML = full() ? ICONS.leaveFullScreen : ICONS.fullScreen;
-    wake();
+  // An iPhone only knows full screen for the film itself, with Apple's own buttons. It refuses that while a film loads,
+  // too long after a tap, and while it is still busy with the last time. A film that is on its way out doesn't count.
+  function applesOwn() {
+    if (Date.now() > wanted || !number || start !== null || !video.webkitEnterFullscreen) return;
+    try {
+      if (video.webkitPresentationMode === 'picture-in-picture') video.webkitSetPresentationMode('fullscreen');
+      else video.webkitEnterFullscreen();
+    } catch {
+      /* the film fills the page already */
+    }
+  }
+  video.addEventListener('webkitbeginfullscreen', () => {
+    wanted = 0;
+    fill(false); // or it would still be there after Apple's own
   });
-  const small = document.pictureInPictureEnabled || (video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture'));
+  const turn = () => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {});
+  function drawFull() {
+    app.classList.toggle('full', ours());
+    $('full').innerHTML = ours() ? ICONS.leaveFullScreen : ICONS.fullScreen;
+    wake();
+  }
+  document.addEventListener('fullscreenchange', drawFull);
+  // On an iPhone, a page on the home screen says that it has the small window, but only this answer is right there.
+  const small = video.webkitSupportsPresentationMode ? video.webkitSupportsPresentationMode('picture-in-picture') : document.pictureInPictureEnabled;
   $('small').hidden = !small;
   $('small').innerHTML = ICONS.small;
   $('full').innerHTML = ICONS.fullScreen;
@@ -243,7 +275,7 @@ const watch = (() => {
     else if (video.requestPictureInPicture) video.requestPictureInPicture().catch(() => {});
     else video.webkitSetPresentationMode(video.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
   };
-  $('full').onclick = () => (full() ? leave() : enter());
+  $('full').onclick = () => (ours() ? leave() : enter()); // whoever can press it doesn't have Apple's full screen
   // In full screen the buttons go away after 3 seconds, and come back with a tap.
   let quiet = 0;
   function wake() {
@@ -271,7 +303,7 @@ const watch = (() => {
       return wake();
     }
     tapped = Date.now();
-    once = setTimeout(() => (app.classList.contains('quiet') ? wake() : full() && app.classList.add('quiet')), 350);
+    once = setTimeout(() => (app.classList.contains('quiet') ? wake() : ours() && app.classList.add('quiet')), 350);
   };
   app.addEventListener('pointerdown', (e) => e.target.closest('button, input') && wake());
 

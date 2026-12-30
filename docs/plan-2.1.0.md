@@ -42,6 +42,10 @@ What Stremio's server does, for whoever changes `converter.py`:
 - H.264 is copied. 4K HEVC to 1080p took about 1.8 s for 6 seconds of film on 2 cores.
 - It answers 500 for a piece that it gives up after a skip, and it calls HEVC `hev1`.
 
+## What the owner found
+
+- **On an iPhone, the full screen button often did nothing, mostly after the first film.** Not seen by us on a real iPhone, but Safari's own code (`HTMLVideoElement.cpp`) says when it refuses: while a film loads, too long after a tap, and while it is busy with an earlier full screen. It also counts the small window as full screen. The page ignored each refusal. Now the film fills the page at once with our own buttons, and Apple's full screen takes over when the phone allows it. Tested on a stand-in for an iPhone (`test_watch.py`), and waits for the owner.
+
 ## Still to do
 
 - [ ] `tests\real_stremio.py` on the owner's PC, because `panel.js` changed: a phone in the menu, and "Watch on a phone".

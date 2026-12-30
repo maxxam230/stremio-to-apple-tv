@@ -69,7 +69,7 @@ YOUR PHONE: THE REMOTE, OR THE SCREEN
   the page itself. Then play something in Stremio. A video that already plays moves to the phone.
 - The phone isn't in the list? Click "Watch on a phone" there after a start of the app, and open the page.
 - The phone may ask for one tap before it plays. Tap twice at the left or right of the film for 10 seconds.
-  On an iPhone, full screen has Apple's own buttons.
+  On an iPhone, full screen has Apple's own buttons. While a film loads, it fills the page first.
 - Lock the phone or close the page, and the film pauses. It goes on at the same spot, also on the TV or the PC.
 - What the phone can't play, the PC converts to 1080p. "Best" under Picture keeps the full quality, but that can
   be hard work for the PC. It stutters? Pick "Smooth", or a 1080p stream in Stremio.
